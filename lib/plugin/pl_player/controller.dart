@@ -1078,10 +1078,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
       _activeVideoContextKey = nextVideoContextKey;
 
-      // 换视频上下文时取消自动只听定时器，状态保持
+      // 换源时取消自动只听定时器；点播内部换源保留音频状态。
       _cancelAutoAudioOnlyTimer();
       _interruptAutoAudioRestore();
-      if (_autoAudioState == AutoAudioOnlyState.autoAudioOnly) {
+      // getInstance 会提前改写 isLive，旧 roomId 才能识别直播到点播的换源。
+      if (this.roomId != null && !isLive) {
+        onlyPlayAudio.value = false;
+        _autoAudioState = AutoAudioOnlyState.idle;
+        _audioReopened = false;
+      } else if (_autoAudioState == AutoAudioOnlyState.autoAudioOnly) {
         _audioReopened = true;
       }
       this.isLive = isLive;
@@ -1308,6 +1313,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         ...liveBuffer
       else
         ...buffer,
+      // 直播返回的流可能仍包含视频轨，按当前音频模式选择文件级视频轨。
+      'vid': onlyPlayAudio.value ? 'no' : 'auto',
       'video-rotate': ?rotate?.toString(),
     };
 
