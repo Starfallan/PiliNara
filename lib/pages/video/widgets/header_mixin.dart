@@ -470,83 +470,66 @@ mixin HeaderMixin<T extends StatefulWidget> on State<T> {
     final colors = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Material(
-        color: enabled ? colors.surfaceContainerHigh : colors.surfaceContainerLow,
-        borderRadius: const BorderRadius.all(Radius.circular(16)),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 72),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => Get
-                      ..back()
-                      ..toNamed('/danmakuBlock', arguments: plPlayerController),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '屏蔽规则管理',
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    color: colors.onSurface,
-                                  ),
-                                ),
-                                Text(
-                                  subtitle,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => Get
+                ..back()
+                ..toNamed('/danmakuBlock', arguments: plPlayerController),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 72),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('屏蔽规则管理'),
+                            Text(
+                              subtitle,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          ExcludeSemantics(
-                            child: Icon(
-                              Icons.chevron_right_rounded,
-                              size: 20,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
-                ),
-                Center(
-                  child: SizedBox(
-                    width: 1,
-                    height: 28,
-                    child: ColoredBox(color: colors.outlineVariant),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 12, right: 16),
-                  child: Center(
-                    child: Semantics(
-                      label: '个人屏蔽规则',
-                      child: Switch(
-                        value: enabled,
-                        materialTapTargetSize: MaterialTapTargetSize.padded,
-                        padding: EdgeInsets.zero,
-                        onChanged: onChanged,
+                      const SizedBox(width: 12),
+                      ExcludeSemantics(
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+          SizedBox(
+            width: 1,
+            height: 28,
+            child: ColoredBox(color: colors.outlineVariant),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 12),
+            child: Semantics(
+              label: '个人屏蔽规则',
+              child: Switch(
+                value: enabled,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                padding: EdgeInsets.zero,
+                onChanged: onChanged,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
