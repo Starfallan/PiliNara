@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:PiliPlus/pages/video/models/pane_geometry.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
@@ -22,7 +24,7 @@ class VideoPaneResizer extends StatefulWidget {
   final double? Function() readRatio;
   final Future<void> Function(double?) saveRatio;
   final VoidCallback onSaveError;
-  final Widget Function(double width, Size size, double gap, Widget divider) builder;
+  final Widget Function(double width, Size size) builder;
 
   @override
   State<VideoPaneResizer> createState() => VideoPaneResizerState();
@@ -34,6 +36,7 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
   bool _editing = false;
   bool _dragging = false;
   bool _hovered = false;
+  Timer? _hoverTimer;
   bool _pressed = false;
   bool _saving = false;
   double _dragOrigin = 0;
@@ -46,6 +49,20 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
   bool get canAdjust => mounted && widget.enabled &&
       (_geometry?.canResize ?? false);
   double? get _ratio => _editing ? _draftRatio : _savedRatio;
+
+  void _startHover() {
+    _hoverTimer?.cancel();
+    _hoverTimer = Timer(const Duration(milliseconds: 150), () {
+      _hoverTimer = null;
+      setState(() => _hovered = true);
+    });
+  }
+
+  void _clearHover() {
+    _hoverTimer?.cancel();
+    _hoverTimer = null;
+    _hovered = false;
+  }
 
   @override
   void didUpdateWidget(VideoPaneResizer oldWidget) {
@@ -76,6 +93,7 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
 
   @override
   void dispose() {
+    _clearHover();
     _cancelEditing();
     super.dispose();
   }
@@ -164,92 +182,111 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
       }
       _geometry = geometry;
       final active = canAdjust;
-      if (!active) _hovered = false;
+      if (!active) _clearHover();
       final width = active ? geometry.leftWidth(_ratio) : widget.automaticWidth;
       final colorScheme = Theme.of(context).colorScheme;
+      final showHandle = switch (Theme.of(context).platform) {
+        TargetPlatform.android || TargetPlatform.iOS => true,
+        _ => false,
+      };
       final highlighted = _hovered || _pressed || _dragging;
       final divider = SizedBox(
-        width: active ? VideoPaneGeometry.dividerWidth : 0,
         height: constraints.maxHeight,
-        child: active ? Semantics(
+        child: Semantics(
           label: '页面比例',
-          value: '左侧 ${(width / geometry.contentWidth * 100).round()}%',
+          value: '左侧 ${(width / geometry.width * 100).round()}%',
           onTap: showRatioDialog,
-          child: Tooltip(
-            message: '拖动调整页面比例',
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: Listener(
-                onPointerDown: (event) {
-                  if (_pointers.isEmpty) _interrupted = false;
-                  _pointers.add(event.pointer);
-                  if (_pointers.length > 1) cancelEditing();
+          child: MouseRegion(
+            cursor: SystemMouseCursors.resizeLeftRight,
+            onEnter: (_) => _startHover(),
+            onExit: (_) => setState(_clearHover),
+            child: Listener(
+              onPointerDown: (event) {
+                if (_pointers.isEmpty) _interrupted = false;
+                _pointers.add(event.pointer);
+                if (_pointers.length > 1) cancelEditing();
+              },
+              onPointerUp: (event) => _pointers.remove(event.pointer),
+              onPointerCancel: (event) {
+                _pointers.remove(event.pointer);
+                cancelEditing();
+              },
+              child: GestureDetector(
+                key: const ValueKey('video-pane-divider'),
+                behavior: HitTestBehavior.opaque,
+                supportedDevices: const {
+                  PointerDeviceKind.mouse, PointerDeviceKind.touch,
+                  PointerDeviceKind.stylus, PointerDeviceKind.invertedStylus,
                 },
-                onPointerUp: (event) => _pointers.remove(event.pointer),
-                onPointerCancel: (event) {
-                  _pointers.remove(event.pointer);
-                  cancelEditing();
+                onHorizontalDragDown: (_) {
+                  if (!_saving) setState(() => _pressed = true);
                 },
-                child: GestureDetector(
-                  key: const ValueKey('video-pane-divider'),
-                  behavior: HitTestBehavior.opaque,
-                  supportedDevices: const {
-                    PointerDeviceKind.mouse, PointerDeviceKind.touch,
-                    PointerDeviceKind.stylus, PointerDeviceKind.invertedStylus,
-                  },
-                  onHorizontalDragDown: (_) {
-                    if (!_saving) setState(() => _pressed = true);
-                  },
-                  onHorizontalDragStart: (details) {
-                    if (_saving || _dialog != null || _interrupted) return;
-                    setState(() {
-                      _editing = _dragging = true;
-                      _draftRatio = geometry.ratioForWidth(width);
-                      _dragOrigin = details.globalPosition.dx;
-                      _dragWidth = width;
-                    });
-                  },
-                  onHorizontalDragUpdate: (details) {
-                    if (!_dragging) return;
-                    setState(() {
-                      _draftRatio = geometry.ratioForWidth(
-                        _dragWidth + details.globalPosition.dx - _dragOrigin,
-                      );
-                    });
-                  },
-                  onHorizontalDragEnd: (_) => _finishDrag(),
-                  onHorizontalDragCancel: () {
-                    if (!_saving) setState(_cancelEditing);
-                  },
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Container(
-                        width: 1,
+                onHorizontalDragStart: (details) {
+                  if (_saving || _dialog != null || _interrupted) return;
+                  setState(() {
+                    _editing = _dragging = true;
+                    _draftRatio = geometry.ratioForWidth(width);
+                    _dragOrigin = details.globalPosition.dx;
+                    _dragWidth = width;
+                  });
+                },
+                onHorizontalDragUpdate: (details) {
+                  if (!_dragging) return;
+                  setState(() {
+                    _draftRatio = geometry.ratioForWidth(
+                      _dragWidth + details.globalPosition.dx - _dragOrigin,
+                    );
+                  });
+                },
+                onHorizontalDragEnd: (_) => _finishDrag(),
+                onHorizontalDragCancel: () {
+                  if (!_saving) setState(_cancelEditing);
+                },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: AnimatedContainer(
+                        key: const ValueKey('video-pane-line'),
+                        duration: _pressed || _dragging ? Duration.zero :
+                            const Duration(milliseconds: 100),
+                        curve: Curves.easeOut,
+                        width: highlighted ? 2 : 1,
                         color: highlighted ? colorScheme.primary :
                             colorScheme.outlineVariant.withValues(alpha: 0.5),
                       ),
-                      Container(
-                        width: 3,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          color: highlighted ? colorScheme.primary : colorScheme.outline,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+                    ),
+                    if (showHandle) Container(
+                      key: const ValueKey('video-pane-handle'),
+                      width: 3,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: highlighted ? colorScheme.primary : colorScheme.outline,
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-        ) : null,
+        ),
       );
-      return widget.builder(
-        width, constraints.biggest,
-        active ? VideoPaneGeometry.dividerWidth : 0, divider,
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.builder(width, constraints.biggest),
+          if (active) Positioned(
+            left: width,
+            top: 0,
+            bottom: 0,
+            width: 10,
+            child: divider,
+          ),
+        ],
       );
     },
   );
@@ -291,7 +328,7 @@ class _PaneRatioDialogState extends State<_PaneRatioDialog> {
   @override
   Widget build(BuildContext context) {
     final geometry = widget.geometry;
-    final value = geometry.leftWidth(_ratio) / geometry.contentWidth;
+    final value = geometry.leftWidth(_ratio) / geometry.width;
     final percent = (value * 100).round();
     return PopScope(
       canPop: !_saving,

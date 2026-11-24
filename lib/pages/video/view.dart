@@ -1675,12 +1675,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       readRatio: () => Pref.videoPaneRatio,
       saveRatio: Pref.saveVideoPaneRatio,
       onSaveError: () => SmartDialog.showToast('页面比例保存失败，请重试'),
-      builder: (width, size, gap, divider) => _buildLandscapePanes(
+      builder: (width, size) => _buildLandscapePanes(
         isFullScreen: isFullScreen,
         width: width,
         size: size,
-        gap: gap,
-        divider: divider,
         showIntro: showIntro,
         showSeason: showSeason,
       ),
@@ -1691,8 +1689,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required bool isFullScreen,
     required double width,
     required Size size,
-    required double gap,
-    required Widget divider,
     required bool showIntro,
     required bool showSeason,
   }) {
@@ -1730,11 +1726,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               ),
           ],
         ),
-        divider,
         Offstage(
           offstage: isFullScreen,
           child: SizedBox(
-            width: max(0.0, size.width - width - gap),
+            width: max(0.0, size.width - width),
             height: size.height,
             child: MiniScaffold(
               key: _ownedKey(videoDetailController.childKey),

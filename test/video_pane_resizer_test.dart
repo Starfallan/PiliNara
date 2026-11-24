@@ -47,7 +47,7 @@ void main() {
         for (final ratio in [0.01, 0.3, 0.7, 0.99]) {
           final left = geometry.leftWidth(ratio);
           expect(left, greaterThanOrEqualTo(500));
-          expect(geometry.contentWidth - left, greaterThanOrEqualTo(404 - 0.001));
+          expect(geometry.width - left, greaterThanOrEqualTo(404 - 0.001));
           expect(height - left / VideoPaneGeometry.aspectRatio,
             greaterThanOrEqualTo(120 - 0.001));
         }
@@ -63,12 +63,17 @@ void main() {
   late bool enabled;
   late int saves;
   late int errors;
+  late int leftTaps;
+  late int rightTaps;
   late double leftWidth;
   late ScrollController scrollController;
   final contentKey = GlobalKey<_ContentProbeState>();
   late Future<void> Function(double?) save;
 
-  Future<void> mount(WidgetTester tester, {double? ratio}) async {
+  Future<void> mount(WidgetTester tester, {
+    double? ratio,
+    TargetPlatform platform = TargetPlatform.windows,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1400, 800);
     addTearDown(tester.view.resetPhysicalSize);
@@ -77,10 +82,12 @@ void main() {
     stored = ratio;
     enabled = true;
     saves = errors = 0;
+    leftTaps = rightTaps = 0;
     scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     save = (ratio) async { saves++; stored = ratio; };
     await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: platform),
       home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
         updateHost = setState;
         return VideoPaneResizer(
@@ -92,18 +99,26 @@ void main() {
           readRatio: () => stored,
           saveRatio: (ratio) => save(ratio),
           onSaveError: () => errors++,
-          builder: (width, size, gap, divider) {
+          builder: (width, size) {
             leftWidth = width;
             return Row(children: [
-              SizedBox(width: width, child: _ContentProbe(key: contentKey)),
-              divider,
+              SizedBox(width: width, height: size.height, child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => leftTaps++,
+                child: _ContentProbe(key: contentKey),
+              )),
               SizedBox(
-                width: size.width - width - gap,
+                key: const ValueKey('video-pane-test-right'),
+                width: size.width - width,
                 child: ListView.builder(
                   controller: scrollController,
                   itemCount: 100,
                   itemExtent: 50,
-                  itemBuilder: (context, index) => Text('评论 $index'),
+                  itemBuilder: (context, index) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => rightTaps++,
+                    child: Text('评论 $index'),
+                  ),
                 ),
               ),
             ]);
@@ -115,6 +130,112 @@ void main() {
   }
 
   Finder getDivider() => find.byKey(const ValueKey('video-pane-divider'));
+  Finder getLine() => find.byKey(const ValueKey('video-pane-line'));
+  Color lineColor(WidgetTester tester) => (tester.widget<Container>(
+    find.descendant(of: getLine(), matching: find.byType(Container)).first,
+  ).decoration as BoxDecoration).color!;
+
+  testWidgets('divider shares the pane boundary and leaves content interactive', (tester) async {
+    await mount(tester, ratio: 0.55);
+    final left = tester.getRect(find.byKey(contentKey));
+    final right = tester.getRect(find.byKey(const ValueKey('video-pane-test-right')));
+    expect(left.width, 1400 * 0.55);
+    expect(left.right, right.left);
+    expect(right.right, 1400);
+    expect(tester.getRect(getLine()).left, left.right);
+    expect(tester.getRect(getDivider()).left, right.left);
+    await tester.tapAt(Offset(left.right - 1, 25));
+    await tester.tapAt(Offset(right.left + 20, 25));
+    expect(leftTaps, 1);
+    expect(rightTaps, 1);
+    final before = leftWidth;
+    await tester.dragFrom(Offset(right.left + 20, 300), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(scrollController.offset, greaterThan(0));
+    expect(leftWidth, before);
+    expect(saves, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final platform in TargetPlatform.values) {
+    testWidgets('$platform divider has no tooltip and keeps only mobile handles', (tester) async {
+      await mount(tester, platform: platform);
+      expect(find.byType(Tooltip), findsNothing);
+      final handle = find.byKey(const ValueKey('video-pane-handle'));
+      if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
+        expect(handle, findsOneWidget);
+        final bounds = tester.getRect(handle);
+        final hitBounds = tester.getRect(getDivider());
+        expect(bounds.left, greaterThanOrEqualTo(hitBounds.left));
+        expect(bounds.right, lessThanOrEqualTo(hitBounds.right));
+      } else {
+        expect(handle, findsNothing);
+      }
+    });
+  }
+
+  testWidgets('hover waits 150ms, cancels on crossing and restores after exit', (tester) async {
+    await mount(tester);
+    final normalColor = lineColor(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(20, 20));
+    await mouse.moveTo(tester.getCenter(getDivider()));
+    await tester.pump(const Duration(milliseconds: 149));
+    expect(tester.getSize(getLine()).width, 1);
+    expect(lineColor(tester), normalColor);
+    await mouse.moveTo(const Offset(20, 20));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getSize(getLine()).width, 1);
+    expect(lineColor(tester), normalColor);
+    await mouse.moveTo(tester.getCenter(getDivider()));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(getLine()).width, 2);
+    expect(lineColor(tester), isNot(normalColor));
+    await mouse.moveTo(const Offset(20, 20));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getSize(getLine()).width, 1);
+    expect(lineColor(tester), normalColor);
+    await mouse.removePointer();
+  });
+
+  testWidgets('pointer press highlights immediately without hover delay', (tester) async {
+    await mount(tester);
+    final normalColor = lineColor(tester);
+    final gesture = await tester.startGesture(tester.getCenter(getDivider()));
+    await tester.pump();
+    expect(tester.getSize(getLine()).width, 2);
+    expect(lineColor(tester), isNot(normalColor));
+    await gesture.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(getLine()).width, 1);
+    expect(lineColor(tester), normalColor);
+    expect(saves, 0);
+  });
+
+  testWidgets('disabling and disposing cancel pending hover feedback', (tester) async {
+    await mount(tester);
+    final normalColor = lineColor(tester);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(20, 20));
+    await mouse.moveTo(tester.getCenter(getDivider()));
+    await tester.pump(const Duration(milliseconds: 100));
+    updateHost(() => enabled = false);
+    await tester.pump();
+    await mouse.moveTo(const Offset(20, 20));
+    updateHost(() => enabled = true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(tester.getSize(getLine()).width, 1);
+    expect(lineColor(tester), normalColor);
+    await mouse.moveTo(tester.getCenter(getDivider()));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 200));
+    await mouse.removePointer();
+    expect(tester.takeException(), isNull);
+  });
 
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
     testWidgets('$kind drag continues outside divider and preserves children', (tester) async {
@@ -250,15 +371,13 @@ void main() {
   for (final disable in [true, false]) {
     testWidgets('${disable ? 'disabling' : 'shrinking'} clears hover before divider returns', (tester) async {
       await mount(tester);
-      Color dividerColor() => tester.widget<Container>(find.descendant(
-        of: getDivider(), matching: find.byType(Container),
-      ).first).color!;
-      final normalColor = dividerColor();
+      final normalColor = lineColor(tester);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       await mouse.addPointer(location: const Offset(20, 20));
       await mouse.moveTo(tester.getCenter(getDivider()));
-      await tester.pump();
-      expect(dividerColor(), isNot(normalColor));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(lineColor(tester), isNot(normalColor));
       if (disable) {
         updateHost(() => enabled = false);
       } else {
@@ -273,7 +392,7 @@ void main() {
         tester.view.physicalSize = const Size(1400, 800);
       }
       await tester.pumpAndSettle();
-      expect(dividerColor(), normalColor);
+      expect(lineColor(tester), normalColor);
       expect(saves, 0);
       await mouse.removePointer();
       expect(tester.takeException(), isNull);
