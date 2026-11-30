@@ -23,7 +23,6 @@ class ActionPanel extends StatelessWidget {
     final forward = moduleStat.forward!;
     final comment = moduleStat.comment!;
     final like = moduleStat.like!;
-    final hideComments = Pref.hideDynamicComments;
     final btnStyle = TextButton.styleFrom(
       tapTargetSize: .padded,
       padding: const EdgeInsets.symmetric(horizontal: 15),
@@ -69,7 +68,7 @@ class ActionPanel extends StatelessWidget {
             },
           ),
         ),
-        if (!hideComments)
+        if (Pref.showDynamicComments)
           Expanded(
             child: TextButton.icon(
               onPressed: () => PageUtils.pushDynDetail(

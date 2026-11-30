@@ -57,6 +57,12 @@ List<SettingsModel> get dynamicsSettings => [
         .put(SettingBoxKey.defaultDynamicType, value.index)
         .whenComplete(setState),
   ),
+  const SwitchModel(
+    title: '显示动态评论',
+    leading: Icon(Icons.comment_outlined),
+    setKey: SettingBoxKey.showDynamicComments,
+    defaultVal: true,
+  ),
   SwitchModel(
     title: '显示动态互动内容',
     subtitle: '开启后则在动态卡片底部显示互动内容（如关注的人点赞、热评等）',
@@ -64,6 +70,15 @@ List<SettingsModel> get dynamicsSettings => [
     setKey: SettingBoxKey.showDynInteraction,
     defaultVal: true,
     onChanged: (val) => ItemModulesModel.showDynInteraction = val,
+  ),
+  PopupModel(
+    title: '动态类型过滤',
+    leading: const Icon(Icons.filter_alt_off_outlined),
+    value: () => Pref.dynamicFilterMode,
+    items: DynamicFilterMode.values,
+    onSelected: (value, setState) => GStorage.setting
+        .put(SettingBoxKey.dynamicFilterMode, value.index)
+        .whenComplete(setState),
   ),
   getListBanWordModel(
     title: '动态关键词过滤',
@@ -95,27 +110,6 @@ List<SettingsModel> get dynamicsSettings => [
     onUpdate: () {
       // Changes are immediately reflected
     },
-  ),
-  const SwitchModel(
-    title: '\u9690\u85cf\u7eaf\u6587\u5b57\u52a8\u6001',
-    subtitle: '\u4ec5\u5f71\u54cd\u5173\u6ce8\u6d41\u3001\u6309 UP \u4e3b\u6d4f\u89c8\u548c\u4e2a\u4eba\u7a7a\u95f4\uff0c\u91cd\u65b0\u8fdb\u5165\u6216\u5237\u65b0\u540e\u751f\u6548',
-    leading: Icon(Icons.notes_outlined),
-    setKey: SettingBoxKey.hideTextDyn,
-    defaultVal: false,
-  ),
-  const SwitchModel(
-    title: '\u9690\u85cf\u56fe\u6587\u52a8\u6001',
-    subtitle: '\u4ec5\u5f71\u54cd\u5173\u6ce8\u6d41\u3001\u6309 UP \u4e3b\u6d4f\u89c8\u548c\u4e2a\u4eba\u7a7a\u95f4\uff0c\u91cd\u65b0\u8fdb\u5165\u6216\u5237\u65b0\u540e\u751f\u6548',
-    leading: Icon(Icons.image_outlined),
-    setKey: SettingBoxKey.hideImageDyn,
-    defaultVal: false,
-  ),
-  const SwitchModel(
-    title: '\u9690\u85cf\u52a8\u6001\u8bfb\u8005\u8bc4\u8bba',
-    subtitle: '\u9690\u85cf\u52a8\u6001\u5361\u7247\u70ed\u8bc4\u548c\u8be6\u60c5\u9875\u8bc4\u8bba\uff1b\u4f5c\u8005\u4ecd\u53ef\u67e5\u770b\u548c\u7ba1\u7406\u8bc4\u8bba',
-    leading: Icon(Icons.comment_outlined),
-    setKey: SettingBoxKey.hideDynamicComments,
-    defaultVal: false,
   ),
   SwitchModel(
     title: '屏蔽带货动态',
@@ -157,6 +151,7 @@ List<SettingsModel> get dynamicsSettings => [
       DynamicsDataModel.removeDynVideoDyn = value;
     },
   ),
+
 ];
 
 void _showDynDialog(BuildContext context) {

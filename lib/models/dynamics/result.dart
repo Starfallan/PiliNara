@@ -66,6 +66,7 @@ class DynamicsDataModel {
       late final filterDynVideo =
           type != DynamicsTabType.up && removeDynVideoDyn;
       final whitelistMids = GlobalData().whitelistMids;
+      final filterMode = Pref.dynamicFilterMode;
       for (final e in list) {
         DynamicItemModel item = DynamicItemModel.fromJson(e);
         if (filterBlockedUsers &&
@@ -74,6 +75,15 @@ class DynamicsDataModel {
         }
         if (whitelistMids.containsKey(item.modules.moduleAuthor?.mid)) {
           items!.add(item);
+          continue;
+        }
+        if (filterMode != DynamicFilterMode.disabled &&
+            switch (item.contentType) {
+              DynamicContentType.text => true,
+              DynamicContentType.image =>
+                filterMode == DynamicFilterMode.imageAndText,
+              null => false,
+            }) {
           continue;
         }
         if (removeBlockedDyn &&

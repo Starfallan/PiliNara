@@ -12,3 +12,15 @@ enum DynamicsTabType implements EnumWithLabel {
   final String label;
   const DynamicsTabType(this.label);
 }
+
+// 枚举顺序与持久化索引一致。
+enum DynamicFilterMode implements EnumWithLabel {
+  imageAndText('图文'), // 同时过滤纯文字动态
+  textOnly('仅文字'),
+  disabled('禁用'),
+  ;
+
+  @override
+  final String label;
+  const DynamicFilterMode(this.label);
+}
