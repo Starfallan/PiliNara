@@ -887,6 +887,18 @@ abstract final class Pref {
   static bool get isPureBlackTheme =>
       _setting.get(SettingBoxKey.isPureBlackTheme, defaultValue: false);
 
+  /// 动态流内容过滤档位；缺失、越界或类型不符的存量值一律回退为不做过滤。
+  static DynamicFilterMode get dynamicFilterMode {
+    final index = _setting.get(SettingBoxKey.dynamicFilterMode);
+    if (index is int && index >= 0 && index < DynamicFilterMode.values.length) {
+      return DynamicFilterMode.values[index];
+    }
+    return DynamicFilterMode.disabled;
+  }
+
+  static bool get showDynamicComments =>
+      _setting.get(SettingBoxKey.showDynamicComments, defaultValue: true);
+
   static bool get antiGoodsDyn =>
       _setting.get(SettingBoxKey.antiGoodsDyn, defaultValue: false);
 

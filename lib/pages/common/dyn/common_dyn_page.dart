@@ -88,12 +88,15 @@ abstract class CommonDynPageMultiState<T extends StatefulWidget>
         CommonDynPageMixin<T> {
   late final TabController tabController;
 
+  List<DynType> get tabTypes => DynType.values;
+  int get initialTabIndex => DynType.reply.index;
+
   @override
   void initState() {
     super.initState();
     tabController = TabController(
-      length: DynType.values.length,
-      initialIndex: DynType.reply.index,
+      length: tabTypes.length,
+      initialIndex: initialTabIndex,
       vsync: this,
     );
   }

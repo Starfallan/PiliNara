@@ -142,6 +142,8 @@ abstract final class SettingBoxKey {
       enableCreateDynAntifraud = 'enableCreateDynAntifraud',
       coinWithLike = 'coinWithLike',
       isPureBlackTheme = 'isPureBlackTheme',
+      dynamicFilterMode = 'dynamicFilterMode',
+      showDynamicComments = 'showDynamicComments',
       antiGoodsDyn = 'antiGoodsDyn',
       removeBlockedDyn = 'removeBlockedDyn',
       removeOnlyFansVideoDyn = 'removeOnlyFansVideoDyn',

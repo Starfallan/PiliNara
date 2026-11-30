@@ -39,6 +39,7 @@ import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -57,6 +58,19 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   late final DynamicDetailController controller;
   late final DynRepostController _repostController;
   late final DynLikeController _likeController;
+
+  late final List<DynType> _tabTypes = Pref.showDynamicComments
+      ? DynType.values
+      : DynType.values.where((e) => e != DynType.reply).toList(growable: false);
+
+  @override
+  List<DynType> get tabTypes => _tabTypes;
+
+  @override
+  int get initialTabIndex {
+    final replyIndex = tabTypes.indexOf(DynType.reply);
+    return replyIndex < 0 ? 0 : replyIndex;
+  }
 
   late final RxBool _isRefreshing = false.obs;
 
@@ -79,7 +93,8 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
     final Map args = Get.arguments;
     final item = args['item'] as DynamicItemModel;
     final id = item.idStr.toString();
-    if (args['viewComment'] == true || args.containsKey(rootRpIdKey)) {
+    if (tabTypes.contains(DynType.reply) &&
+        (args['viewComment'] == true || args.containsKey(rootRpIdKey))) {
       WidgetsBinding.instance.addPostFrameCallback(_jumpToComment);
     }
     final stat = item.modules.moduleStat;
@@ -115,7 +130,10 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
           child: SimpleScaffold(
             appBar: _buildAppBar(),
             body: Padding(
-              padding: EdgeInsets.only(left: padding.left, right: padding.right),
+              padding: EdgeInsets.only(
+                left: padding.left,
+                right: padding.right,
+              ),
               child: _buildBody(),
             ),
             fab: SlideTransition(
@@ -310,12 +328,12 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
               if (postion.pixels >= postion.maxScrollExtent) {
                 postion.jumpTo(postion.pixels);
               }
-              switch (value) {
-                case 0:
+              switch (tabTypes[value]) {
+                case .repost:
                   _onRefresh(_repostController.onRefresh());
-                case 1:
+                case .reply:
                   _onRefresh(controller.onRefresh());
-                case 2:
+                case .like:
                   _onRefresh(_likeController.onRefresh());
               }
             } else if (positions.length > 1) {
@@ -323,7 +341,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             }
           }
         },
-        tabs: DynType.values
+        tabs: tabTypes
             .map(
               (e) => Tab(
                 child: Obx(() {
@@ -344,20 +362,23 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   Widget _buildTabBody([bool isPortrait = true]) {
-    Widget reply = CustomScrollView(
-      primary: true,
-      key: const PageStorageKey(DynType.reply),
-      physics: ReloadScrollPhysics(
-        controller: controller,
-        parent: isPortrait ? platformAlwaysClampingPhysics : null,
-      ),
-      slivers: [
-        buildReplyHeader(isPortrait),
-        Obx(() => replyList(controller.loadingState.value)),
-      ],
-    );
-    if (!isPortrait) {
-      reply = refreshIndicator(onRefresh: controller.onRefresh, child: reply);
+    Widget buildReply() {
+      Widget reply = CustomScrollView(
+        primary: true,
+        key: const PageStorageKey(DynType.reply),
+        physics: ReloadScrollPhysics(
+          controller: controller,
+          parent: isPortrait ? platformAlwaysClampingPhysics : null,
+        ),
+        slivers: [
+          buildReplyHeader(isPortrait),
+          Obx(() => replyList(controller.loadingState.value)),
+        ],
+      );
+      if (!isPortrait) {
+        reply = refreshIndicator(onRefresh: controller.onRefresh, child: reply);
+      }
+      return reply;
     }
 
     final child = TabBarView(
@@ -366,7 +387,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
       physics: const NeverScrollableScrollPhysics(),
       horizontalDragGestureRecognizer:
           CustomHorizontalDragGestureRecognizer.new,
-      children: DynType.values
+      children: tabTypes
           .map(
             (e) => switch (e) {
               .repost => DynRepostPage(
@@ -374,7 +395,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                 id: controller.dynItem.idStr,
                 controller: _repostController,
               ),
-              .reply => reply,
+              .reply => buildReply(),
               .like => DynLikePage(
                 isPortrait: isPortrait,
                 id: controller.dynItem.idStr,
@@ -491,8 +512,9 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
   }
 
   Widget _buildBottom() {
+    final showComments = Pref.showDynamicComments;
     if (!controller.showDynActionBar) {
-      return fabButton;
+      return showComments ? fabButton : const SizedBox.shrink();
     }
 
     final primary = theme.colorScheme.primary;
@@ -537,13 +559,14 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(
-              right: kFloatingActionButtonMargin,
-              bottom: kFloatingActionButtonMargin,
+          if (showComments)
+            Padding(
+              padding: const EdgeInsets.only(
+                right: kFloatingActionButtonMargin,
+                bottom: kFloatingActionButtonMargin,
+              ),
+              child: replyButton,
             ),
-            child: replyButton,
-          ),
           Container(
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
@@ -601,14 +624,15 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
                     ),
                   ),
                 ),
-                Expanded(
-                  child: textIconButton(
-                    icon: FontAwesomeIcons.comment,
-                    text: '评论',
-                    stat: moduleStat?.comment,
-                    onPressed: _jumpToComment,
+                if (showComments)
+                  Expanded(
+                    child: textIconButton(
+                      icon: FontAwesomeIcons.comment,
+                      text: '评论',
+                      stat: moduleStat?.comment,
+                      onPressed: _jumpToComment,
+                    ),
                   ),
-                ),
                 Expanded(
                   child: Builder(
                     builder: (context) {

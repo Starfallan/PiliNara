@@ -57,6 +57,12 @@ List<SettingsModel> get dynamicsSettings => [
         .put(SettingBoxKey.defaultDynamicType, value.index)
         .whenComplete(setState),
   ),
+  const SwitchModel(
+    title: '显示动态评论',
+    leading: Icon(Icons.comment_outlined),
+    setKey: SettingBoxKey.showDynamicComments,
+    defaultVal: true,
+  ),
   SwitchModel(
     title: '显示动态互动内容',
     subtitle: '开启后则在动态卡片底部显示互动内容（如关注的人点赞、热评等）',
@@ -64,6 +70,15 @@ List<SettingsModel> get dynamicsSettings => [
     setKey: SettingBoxKey.showDynInteraction,
     defaultVal: true,
     onChanged: (val) => ItemModulesModel.showDynInteraction = val,
+  ),
+  PopupModel(
+    title: '动态类型过滤',
+    leading: const Icon(Icons.filter_alt_off_outlined),
+    value: () => Pref.dynamicFilterMode,
+    items: DynamicFilterMode.values,
+    onSelected: (value, setState) => GStorage.setting
+        .put(SettingBoxKey.dynamicFilterMode, value.index)
+        .whenComplete(setState),
   ),
   getListBanWordModel(
     title: '动态关键词过滤',
