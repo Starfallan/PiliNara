@@ -830,7 +830,8 @@ class AudioController extends GetxController
   int? get timeLength => player?.state.duration.inMilliseconds ?? 0;
 
   @override
-  Future<void>? seekTo(Duration duration) => onSeek(duration);
+  Future<void>? seekTo(Duration duration, {bool userInitiated = true}) =>
+      onSeek(duration);
 
   @override
   bool get autoPlay => true;

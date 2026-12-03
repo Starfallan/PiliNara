@@ -3022,7 +3022,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (controller.videoController != null &&
         !controller.playerStatus.isPlaying) {
       // 手动进小窗是明确的播放意图；播完的从头播
-      await controller.play(repeat: controller.playerStatus.isCompleted);
+      await controller.play(
+        repeat: controller.playerStatus.isCompleted,
+        userInitiated: true,
+      );
       if (!mounted) {
         return;
       }

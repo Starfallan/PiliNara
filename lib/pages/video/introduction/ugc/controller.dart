@@ -727,7 +727,10 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
       if (episodes.isEmpty) {
         if (playRepeat == PlayRepeat.listCycle) {
-          videoDetailCtr.plPlayerController.play(repeat: true);
+          videoDetailCtr.plPlayerController.play(
+            repeat: true,
+            userInitiated: manual,
+          );
           return true;
         }
         if (playRepeat == PlayRepeat.autoPlayRelated &&
