@@ -60,6 +60,12 @@ abstract final class Update {
         if (Platform.isAndroid) {
           bestAsset = await _findBestAsset(data);
         }
+        if (_hasSameBuild(data, bestAsset)) {
+          if (!isAuto) {
+            SmartDialog.showToast('已是最新版本');
+          }
+          return;
+        }
         SmartDialog.show(
           animationType: SmartAnimationType.centerFade_otherSlide,
           builder: (context) {
@@ -179,6 +185,25 @@ abstract final class Update {
       if (kDebugMode) debugPrint('download error: $e');
       PageUtils.launchURL('${Constants.sourceCodeUrl}/releases/latest');
     }
+  }
+
+  static final _assetBuildCode = RegExp(r'\+(\d+)(?=[_.])');
+
+  static bool _hasSameBuild(Map data, Map<String, dynamic>? androidAsset) {
+    final platform = Platform.operatingSystem;
+    final platformAsset = RegExp('^Pili(?:Nara|Plus)_${platform}_');
+    final List assets = Platform.isAndroid
+        ? [?androidAsset]
+        : data['assets'] ?? [];
+    final names = assets
+        .map((asset) => asset['name'])
+        .whereType<String>()
+        .where(platformAsset.hasMatch);
+    final buildCode = BuildConfig.versionCode.toString();
+    return names.isNotEmpty &&
+        names.every(
+          (name) => _assetBuildCode.firstMatch(name)?.group(1) == buildCode,
+        );
   }
 
   static Future<Map<String, dynamic>?> _findBestAsset(Map data) async {
