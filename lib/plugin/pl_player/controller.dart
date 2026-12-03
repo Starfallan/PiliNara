@@ -51,6 +51,7 @@ import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/progress_trace.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -93,6 +94,117 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   set playerStatus(PlayerStatus value) => _playerStatus.value = value;
 
   final Rx<DataStatus> dataStatus = Rx(.none);
+
+  int _traceOpenId = 0;
+  int? _traceTargetMs;
+  int? _tracePositionMs;
+  int _tracePositionAt = -10000;
+  int _traceWindowUntil = 0;
+  Timer? _traceNativeTimer;
+  String? _traceNativeState;
+  static final _traceNativeLogPattern = RegExp(
+    r'load|seek|playback|file|EOF|end|start', caseSensitive: false,
+  );
+
+  void traceProgress(
+    String event, [
+    Map<String, Object?> fields = const {},
+    bool native = false,
+  ]) {
+    if (!ProgressTrace.enabled) return;
+    try {
+      final player = _videoPlayerController;
+      ProgressTrace.event(event, {
+        'player': identityHashCode(this),
+        'nativePlayer': player == null ? null : identityHashCode(player),
+        'open': _traceOpenId,
+        'bvid': _bvid,
+        'cid': cid,
+        'dataStatus': dataStatus.value.name,
+        'status': playerStatus.name,
+        'positionMs': player?.state.position.inMilliseconds,
+        'uiPositionSec': position.value,
+        'nativeDurationMs': player?.state.duration.inMilliseconds,
+        'durationMs': durationInMilliseconds,
+        'heartBaselineSec': _heartDuration,
+        'targetMs': _traceTargetMs,
+        'playerCount': _playerCount,
+        'processing': _processing,
+        'fullScreen': isFullScreen.value,
+        if (native && player != null) ..._traceNativeProperties(player),
+        ...fields,
+      });
+    } catch (e) {
+      ProgressTrace.event('trace.snapshotError', {
+        'origin': event, 'player': identityHashCode(this), 'error': ProgressTrace.clean(e),
+      });
+    }
+  }
+
+  Map<String, Object?> _traceNativeProperties(NativePlayer player) {
+    final result = <String, Object?>{};
+    for (final name in const [
+      'idle-active', 'core-idle', 'seeking', 'seekable', 'time-pos',
+      'duration', 'paused-for-cache', 'eof-reached', 'pause', 'file-format',
+      'start', 'playlist-pos',
+    ]) {
+      try {
+        result['mpv.$name'] = player.getProperty(name);
+      } catch (e) {
+        result['mpv.$name'] = ProgressTrace.clean(e);
+      }
+    }
+    return result;
+  }
+
+  void _traceWatchNative(NativePlayer player) {
+    if (!ProgressTrace.enabled) return;
+    _traceNativeTimer?.cancel();
+    _traceWindowUntil = ProgressTrace.elapsedMs + 15000;
+    _traceNativeState = null;
+    _traceNativeTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+      if (!identical(player, _videoPlayerController) ||
+          ProgressTrace.elapsedMs > _traceWindowUntil) {
+        timer.cancel();
+        return;
+      }
+      final state = _traceNativeProperties(player);
+      final key = state.toString();
+      if (key != _traceNativeState) {
+        _traceNativeState = key;
+        traceProgress('native.sample', state);
+      }
+    });
+  }
+
+  Future<void> _openTracedMedia(
+    NativePlayer player,
+    Media media, {
+    required bool play,
+    required String reason,
+  }) async {
+    if (!ProgressTrace.enabled) return player.open(media, play: play);
+    final openId = _traceOpenId = ProgressTrace.nextId();
+    _traceTargetMs = media.start?.inMilliseconds;
+    _tracePositionMs = null;
+    _tracePositionAt = -10000;
+    _traceWatchNative(player);
+    traceProgress('media.open.begin', {
+      'reason': reason,
+      'startMs': media.start?.inMilliseconds,
+      'play': play,
+      'sourceKind': media.uri.startsWith('edl://') ? 'edl' : Uri.tryParse(media.uri)?.scheme,
+      'mediaOptions': media.extras,
+      'caller': ProgressTrace.caller(),
+    }, true);
+    try {
+      await player.open(media, play: play);
+      traceProgress('media.open.return', {'operation': openId}, true);
+    } catch (e) {
+      traceProgress('media.open.error', {'operation': openId, 'error': ProgressTrace.clean(e)}, true);
+      rethrow;
+    }
+  }
 
   Duration? seekToPos;
   bool hasToasted = false;
@@ -1057,6 +1169,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     int? rotate,
   }) async {
     try {
+      traceProgress('source.set.begin', {
+        'nextBvid': bvid,
+        'nextCid': cid,
+        'startMs': seekTo?.inMilliseconds,
+        'autoplay': autoplay,
+        'autoFullScreenFlag': autoFullScreenFlag,
+        'autoEnterFullScreen': autoEnterFullScreen,
+        'onlyAudio': onlyPlayAudio.value,
+        'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+      }, true);
       _processing = true;
       // 换视频/换P：结束长按及倍速锁定，恢复长按前速度。
       // 必须先于临时配置重置执行，否则 lastPlaybackSpeed 会被先行覆盖
@@ -1097,6 +1219,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       _autoPlay = autoplay;
       // 初始化数据加载状态
       dataStatus.value = DataStatus.loading;
+      traceProgress('source.loading');
       // 初始化全屏方向
       _isVertical = isVertical ?? false;
       _aid = aid;
@@ -1118,6 +1241,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }
 
       if (_playerCount == 0) {
+        traceProgress('source.abort', {'stage': 'beforeCreate'});
         if (kDebugMode) {
           debugPrint(
             '[PlPlayer] setDataSource aborted: _playerCount == 0 before init',
@@ -1129,6 +1253,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       await _createVideoController(dataSource, seekTo, volume, rotate);
 
       if (_playerCount == 0) {
+        traceProgress('source.abort', {'stage': 'afterCreate'});
         if (kDebugMode) {
           debugPrint(
             '[PlPlayer] setDataSource aborted: _playerCount == 0 after createVideoController',
@@ -1145,6 +1270,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       position.value = buffered.value = seekTo?.inSeconds ?? 0;
 
       dataStatus.value = .loaded;
+      traceProgress('source.appLoaded', {'startMs': seekTo?.inMilliseconds}, true);
       if (_canUseSeekPreview) {
         unawaited(ensureVideoShot());
       }
@@ -1155,7 +1281,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       await _initializePlayer();
       onInit?.call();
+      traceProgress('source.set.return', const {}, true);
     } catch (err, stackTrace) {
+      traceProgress('source.set.error', {'error': ProgressTrace.clean(err)});
       dataStatus.value = DataStatus.error;
       if (kDebugMode) {
         debugPrint(stackTrace.toString());
@@ -1237,10 +1365,30 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     final player = await Player.create(
       configuration: PlayerConfiguration(
-        logLevel: kDebugMode ? .warn : .error,
+        logLevel: ProgressTrace.enabled ? .debug : (kDebugMode ? .warn : .error),
         options: opt,
       ),
     );
+
+    if (ProgressTrace.enabled) {
+      traceProgress('native.created', {
+        'createdNativePlayer': identityHashCode(player),
+        'hwdec': hwdec,
+        'videoSync': Pref.videoSync,
+        'audioOutput': Platform.isAndroid ? Pref.audioOutput : null,
+        'autosync': autosync,
+      });
+      player.onLoadHooks.add(() {
+        traceProgress('native.onLoadHook', {
+          'hookNativePlayer': identityHashCode(player), ..._traceNativeProperties(player),
+        });
+      });
+      player.onUnloadHooks.add(() {
+        traceProgress('native.onUnloadHook', {
+          'hookNativePlayer': identityHashCode(player), ..._traceNativeProperties(player),
+        });
+      });
+    }
 
     // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
     await setVolumeCapped(
@@ -1283,6 +1431,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     Volume? volume,
     int? rotate,
   ) async {
+    traceProgress('source.resetPosition', {'startMs': seekTo?.inMilliseconds}, true);
     isBuffering.value = false;
     _heartDuration = 0;
     position.value = seekTo?.inSeconds ?? 0;
@@ -1337,25 +1486,30 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     assert(!isLive || seekTo == null);
-    await player.open(
+    await _openTracedMedia(
+      player,
       Media(
         video,
         start: seekTo,
         extras: extras.isEmpty ? null : extras,
       ),
       play: false,
+      reason: 'setDataSource',
     );
     applyVideoPictureParameters(player);
   }
 
   Future<void>? refreshPlayer() {
+    traceProgress('refreshPlayer', {
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    }, true);
     if (dataSource is FileSource) {
       return null;
     }
     if (_videoPlayerController case final ctr? when (ctr.current.isNotEmpty)) {
       var media = ctr.current.last;
       if (!isLive) media = media.copyWith(start: ctr.state.position);
-      return ctr.open(media, play: true);
+      return _openTracedMedia(ctr, media, play: true, reason: 'refreshPlayer');
     }
     return null;
   }
@@ -1421,6 +1575,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _subscriptions = [
       /// playing
       stream.playing.listen((bool playing) {
+        traceProgress('stream.playing', {'playing': playing}, true);
         if (playing) {
           playerStatus = .playing;
           _stopWakeLockTimer();
@@ -1454,6 +1609,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       ///completed
       stream.completed.listen((bool completed) {
+        traceProgress('stream.completed', {'completed': completed}, true);
         if (completed) {
           playerStatus = .completed;
           _startWakeLockTimer();
@@ -1470,6 +1626,23 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       stream.position.listen((Duration position) {
         final posInSeconds = position.inSeconds;
 
+        if (ProgressTrace.enabled) {
+          final ms = position.inMilliseconds;
+          final now = ProgressTrace.elapsedMs;
+          final previous = _tracePositionMs;
+          if (previous == null || (ms - previous).abs() >= 2000 ||
+              (ms == 0 && previous != 0) ||
+              now - _tracePositionAt >= (now < _traceWindowUntil ? 1000 : 5000)) {
+            traceProgress('stream.position', {
+              'eventMs': ms,
+              'previousEventMs': previous,
+              'nearTarget': _traceTargetMs == null ? null : (ms - _traceTargetMs!).abs() <= 2000,
+            });
+            _tracePositionAt = now;
+          }
+          _tracePositionMs = ms;
+        }
+
         if (posInSeconds != this.position.value) {
           if (posInSeconds == 0 && playerStatus.isPlaying) {
             _updatePlaybackState(position: position);
@@ -1485,6 +1658,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
       }),
       stream.duration.listen((Duration duration) {
+        traceProgress('stream.duration', {'eventMs': duration.inMilliseconds}, true);
         updateDuration(duration);
         _updateIOSPip();
       }),
@@ -1492,6 +1666,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         buffered.value = buffer.inSeconds;
       }),
       stream.buffering.listen((bool buffering) {
+        traceProgress('stream.buffering', {'buffering': buffering}, true);
         isBuffering.value = buffering;
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
@@ -1509,7 +1684,25 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             debugPrint(log.toString());
           }
         })),
+      if (ProgressTrace.enabled)
+        stream.log.listen((log) {
+          if (log.level == 'error' || log.level == 'fatal' || log.level == 'warn' ||
+              (log.prefix == 'cplayer' && _traceNativeLogPattern.hasMatch(log.text))) {
+            traceProgress('native.log', {
+              'level': log.level, 'prefix': log.prefix, 'text': ProgressTrace.clean(log.text),
+            });
+          }
+        }),
+      if (ProgressTrace.enabled)
+        stream.videoParams.listen((params) {
+          traceProgress('stream.videoParams', {
+            'width': player.state.width, 'height': player.state.height,
+            'videoTracks': player.state.tracks.video.length,
+            'audioTracks': player.state.tracks.audio.length,
+          }, true);
+        }),
       stream.error.listen((String event) {
+        traceProgress('native.error', {'error': ProgressTrace.clean(event)}, true);
         if (dataSource is FileSource &&
             event.startsWith("Failed to open file")) {
           return;
@@ -1578,15 +1771,31 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 跳转至指定位置
   Future<void> seekTo(Duration position) async {
-    if (_playerCount == 0) return;
+    final seekId = ProgressTrace.enabled ? ProgressTrace.nextId() : 0;
+    traceProgress('seek.begin', {
+      'seek': seekId,
+      'requestedMs': position.inMilliseconds,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    }, true);
+    if (_playerCount == 0) {
+      traceProgress('seek.skip', {'seek': seekId, 'reason': 'noPlayerCount'});
+      return;
+    }
+
+    if (ProgressTrace.enabled) {
+      _traceTargetMs = position.inMilliseconds;
+      if (_videoPlayerController case final player?) _traceWatchNative(player);
+    }
 
     _heartDuration = position.inSeconds;
 
     danmakuController?.clear();
     try {
       await _videoPlayerController?.seek(position);
+      traceProgress('seek.return', {'seek': seekId}, true);
       _updateIOSPip(position);
     } catch (e) {
+      traceProgress('seek.error', {'seek': seekId, 'error': ProgressTrace.clean(e)}, true);
       if (kDebugMode) debugPrint('seek failed: $e');
     }
   }
@@ -1642,6 +1851,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 播放视频
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
+    traceProgress('player.play', {
+      'repeat': repeat,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    }, true);
     if (_playerCount == 0) return;
     // 播放时自动隐藏控制条
     final showControlsOnNextPlay = _consumeShowControlsOnNextPlay();
@@ -1660,6 +1873,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 暂停播放
   Future<void> pause({bool notify = true, bool isInterrupt = false}) async {
+    traceProgress('player.pause', {
+      'notify': notify,
+      'interrupt': isInterrupt,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    }, true);
     await _videoPlayerController?.pause();
     playerStatus = .paused;
 
@@ -2026,7 +2244,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
     if (!isLive && isCompleted) {
+      traceProgress('seek.doubleTapRestart.begin', {'requestedMs': 0}, true);
       await videoPlayerController!.seek(Duration.zero);
+      traceProgress('seek.doubleTapRestart.return', const {}, true);
       await _rawPlay();
     } else if (videoPlayerController!.state.playing) {
       await pause();
@@ -2108,6 +2328,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void _setFullScreen(bool val) {
+    traceProgress('fullscreen.changed', {'next': val});
     isFullScreen.value = val;
     updateSubtitleStyle();
     onFullScreenChanged?.call(val);
@@ -2158,6 +2379,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     DeviceOrientation? orientation,
     bool isManualFS = true,
   }) async {
+    traceProgress('fullscreen.request', {
+      'next': status,
+      'fsProcessing': _fsProcessing,
+      'manual': isManualFS,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     if (isDesktopPip) return;
     if (isFullScreen.value == status) return;
 
@@ -2223,17 +2450,38 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     dynamic pgcType,
     VideoType? videoType,
   }) {
+    final heartbeatId = ProgressTrace.enabled ? ProgressTrace.nextId() : 0;
+    final traceFields = <String, Object?>{
+      'heartbeat': heartbeatId,
+      'type': type.name,
+      'manual': isManual,
+      'progressSec': progress,
+      'reportBvid': bvid ?? _bvid,
+      'reportCid': cid ?? this.cid,
+      'recordingMid': Accounts.get(AccountType.heartbeat).mid,
+      'baselineBeforeSec': _heartDuration,
+    };
     if (!isManual && dataStatus.value != DataStatus.loaded) {
+      traceProgress('heartbeat.skip', {...traceFields, 'reason': 'sourceNotLoaded'});
       return null;
     }
     if (isLive ||
         !enableHeart ||
         progress == 0 ||
         (playerStatus.isPaused && !isManual)) {
+      traceProgress('heartbeat.skip', {
+        ...traceFields,
+        'reason': isLive ? 'live' : !enableHeart ? 'disabled' : progress == 0 ? 'zero' : 'paused',
+      });
       return null;
     }
 
     Future<void> send() {
+      traceProgress('heartbeat.send', {
+        ...traceFields,
+        'progressSec': progress,
+        'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+      }, true);
       return VideoHttp.heartBeat(
         aid: aid ?? _aid,
         bvid: bvid ?? _bvid,
@@ -2243,6 +2491,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         seasonId: seasonId ?? _seasonId,
         subType: pgcType ?? _pgcType,
         videoType: videoType ?? _videoType,
+        traceId: ProgressTrace.enabled ? heartbeatId : null,
       );
     }
 
@@ -2264,6 +2513,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
         return send();
     }
+    traceProgress('heartbeat.skip', {...traceFields, 'reason': 'belowInterval'});
     return null;
   }
 
@@ -2554,9 +2804,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     try {
       final shouldResumePlayback = player.state.playing;
-      await player.open(
+      await _openTracedMedia(
+        player,
         player.current.last.copyWith(start: player.state.position),
         play: shouldResumePlayback,
+        reason: 'restoreAudioVideo',
       );
       applyVideoPictureParameters(player);
     } catch (_) {
@@ -2577,6 +2829,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 生命周期变化 — 由 view 转发
   void handleAutoAudioOnlyLifecycle(AppLifecycleState state) {
+    traceProgress('player.lifecycle', {'lifecycle': state.name, 'autoAudio': _autoAudioState.name});
     _lastAppLifecycleState = state;
 
     switch (state) {
@@ -2660,6 +2913,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void dispose() {
+    traceProgress('player.dispose', {
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    }, true);
     _cancelAutoAudioOnlyTimer();
     _interruptAutoAudioRestore();
     _autoAudioState = AutoAudioOnlyState.idle;
@@ -2675,9 +2931,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (!_isCloseAll && _playerCount > 1) {
       _playerCount -= 1;
       _heartDuration = 0;
+      traceProgress('player.disposeRetained', const {}, true);
       return;
     }
 
+    _traceNativeTimer?.cancel();
+    _traceNativeTimer = null;
     _playerCount = 0;
     if (removeSafeArea) {
       showSystemBar();
@@ -2726,6 +2985,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
     _videoPlayerController?.dispose();
     _videoPlayerController = null;
+    traceProgress('player.disposed');
     _videoController = null;
     _activeVideoContextKey = null;
     danmakuMaskPath.dispose();

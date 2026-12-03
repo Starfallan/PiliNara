@@ -74,6 +74,7 @@ import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/progress_trace.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -182,7 +183,45 @@ class VideoDetailController extends GetxController
   String? videoUrl;
   String? audioUrl;
   Duration? defaultST;
-  Duration? playedTime;
+  Duration? _playedTime;
+  Duration? get playedTime => _playedTime;
+  int _tracePlayedAt = -10000;
+  set playedTime(Duration? value) {
+    final previous = _playedTime;
+    _playedTime = value;
+    if (!ProgressTrace.enabled || value == previous) return;
+    final now = ProgressTrace.elapsedMs;
+    final jump = value == null || previous == null ||
+        (value - previous).inMilliseconds.abs() >= 2000;
+    if (jump || now - _tracePlayedAt >= (value.inSeconds < 10 ? 1000 : 5000)) {
+      _tracePlayedAt = now;
+      traceProgress('page.playedTime', {
+        'previousMs': previous?.inMilliseconds,
+        'nextMs': value?.inMilliseconds,
+        if (jump) 'caller': ProgressTrace.caller(),
+      });
+    }
+  }
+
+  void traceProgress(String event, [Map<String, Object?> fields = const {}]) {
+    if (!ProgressTrace.enabled) return;
+    try {
+      plPlayerController.traceProgress(event, {
+        'page': identityHashCode(this),
+        'pageBvid': bvid,
+        'pageCid': cid.value,
+        'closed': isClosed,
+        'defaultStartMs': defaultST?.inMilliseconds,
+        'playedTimeMs': _playedTime?.inMilliseconds,
+        'querying': isQuerying,
+        ...fields,
+      });
+    } catch (e) {
+      ProgressTrace.event('trace.snapshotError', {
+        'origin': event, 'page': identityHashCode(this), 'error': ProgressTrace.clean(e),
+      });
+    }
+  }
   String playedTimePos(bool hasParams) {
     final pos = playedTime?.inMilliseconds;
     if (pos != null && pos > 0) {
@@ -453,17 +492,30 @@ class VideoDetailController extends GetxController
   /// 新视频页面的 onInit 会覆盖回调为新 controller 的闭包，返回后需重新注册。
   void setupFullScreenQualitySwitch() {
     plPlayerController.onFullScreenChanged = (bool fs) async {
-      if (!fs || plPlayerController.isLive) return;
-      if (isQuerying) return;
+      traceProgress('quality.fullScreen.callback', {'fullScreen': fs});
+      if (!fs || plPlayerController.isLive) {
+        traceProgress('quality.fullScreen.skip', {'reason': 'notFullscreenOrLive'});
+        return;
+      }
+      if (isQuerying) {
+        traceProgress('quality.fullScreen.skip', {'reason': 'querying'});
+        return;
+      }
       PlayUrlModel data;
       try {
         data = this.data;
       } catch (_) {
         return;
       }
-      if (data.dash == null) return;
+      if (data.dash == null) {
+        traceProgress('quality.fullScreen.skip', {'reason': 'noDash'});
+        return;
+      }
       final halfScreenQa = Pref.defaultVideoQaHalfScreen;
-      if (halfScreenQa == null) return;
+      if (halfScreenQa == null) {
+        traceProgress('quality.fullScreen.skip', {'reason': 'noHalfScreenPreset'});
+        return;
+      }
       final isWiFi = await ConnectivityUtils.isWiFi;
       final fsQa = isWiFi ? Pref.defaultVideoQa : Pref.defaultVideoQaCellular;
       final curHighestVideoQa = data.dash!.video!.first.quality.code;
@@ -479,11 +531,13 @@ class VideoDetailController extends GetxController
       // 避免进全屏降档重载闪屏。半屏/全屏预设回落到同一可用画质时也走此分支。
       final curQa = currentVideoQa.value?.code;
       if (curQa != null && targetQa <= curQa) {
+        traceProgress('quality.fullScreen.skip', {'reason': 'noUpgrade', 'current': curQa, 'target': targetQa});
         plPlayerController.cacheVideoQa = curQa;
         return;
       }
       plPlayerController.cacheVideoQa = targetQa;
       currentVideoQa.value = VideoQuality.fromCode(targetQa);
+      traceProgress('quality.fullScreen.reload', {'current': curQa, 'target': targetQa});
       updatePlayer();
     };
   }
@@ -514,6 +568,7 @@ class VideoDetailController extends GetxController
     super.onInit();
     args = Get.arguments;
     plPlayerController.onNeedsPlayerInit = () async {
+      traceProgress('page.onNeedsPlayerInit');
       playedTime = plPlayerController.videoPlayerController?.state.position;
       await playerInit();
     };
@@ -944,6 +999,10 @@ class VideoDetailController extends GetxController
 
   /// 更新画质、音质
   void updatePlayer() {
+    traceProgress('quality.updatePlayer', {
+      'quality': this.currentVideoQa.value?.code,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     final currentVideoQa = this.currentVideoQa.value;
     if (currentVideoQa == null) return;
     _autoPlay.value = true;
@@ -984,6 +1043,17 @@ class VideoDetailController extends GetxController
     bool? autoplay,
     bool autoFullScreenFlag = false,
   }) async {
+    final initId = ProgressTrace.enabled ? ProgressTrace.nextId() : 0;
+    traceProgress('page.playerInit.begin', {
+      'init': initId,
+      'autoplay': autoplay,
+      'autoPlaySetting': _autoPlay.value,
+      'autoFullScreenFlag': autoFullScreenFlag,
+      'videoMid': Accounts.get(AccountType.video).mid,
+      'recordingMid': Accounts.get(AccountType.heartbeat).mid,
+      'subtitleIndex': vttSubtitlesIndex.value,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     // 如果播放器单例已被外部销毁（例如在二级页面关闭了小窗），重新获取一个新实例
     if (plPlayerController.videoPlayerController == null) {
       plPlayerController = PlPlayerController.ensureInstance();
@@ -992,8 +1062,16 @@ class VideoDetailController extends GetxController
       await _loadLocalPlaybackMeta();
     }
     Duration? seek = defaultST ?? playedTime;
+    final chosenBeforeSegment = seek;
     if (seek == .zero) seek = null;
     seek ??= getFirstSegment();
+    traceProgress('page.playerInit.start', {
+      'init': initId,
+      'chosenBeforeSegmentMs': chosenBeforeSegment?.inMilliseconds,
+      'startMs': seek?.inMilliseconds,
+      'durationMs': data.timeLength,
+      'quality': currentVideoQa.value?.code,
+    });
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(
@@ -1029,11 +1107,13 @@ class VideoDetailController extends GetxController
       autoFullScreenFlag: autoFullScreenFlag,
       rotate: _rotate,
     );
+    traceProgress('page.playerInit.sourceReturn', {'init': initId});
 
     // 检查 controller 是否已关闭，如果已关闭则跳过后续的资源加载操作
     // （播放信息、弹幕趋势、SponsorBlock 等），避免已销毁的 controller
     // 触发不必要的异步操作和 UI 更新
     if (isClosed) {
+      traceProgress('page.playerInit.skipResources', {'init': initId, 'reason': 'closed'});
       if (kDebugMode) {
         debugPrint('[VideoDetail] playerInit: controller is closed, skipping resource loading');
       }
@@ -1050,6 +1130,8 @@ class VideoDetailController extends GetxController
     if (!isFileSource) {
       if (vttSubtitlesIndex.value == -1) {
         _queryPlayInfo();
+      } else {
+        traceProgress('playInfo.skip', {'reason': 'subtitleIndexAlreadySet', 'subtitleIndex': vttSubtitlesIndex.value});
       }
 
       if ((Pref.enableDmCount ||
@@ -1066,6 +1148,7 @@ class VideoDetailController extends GetxController
     }
 
     defaultST = null;
+    traceProgress('page.playerInit.end', {'init': initId});
   }
 
   bool isQuerying = false;
@@ -1117,10 +1200,19 @@ class VideoDetailController extends GetxController
     bool reinitializePlayer = true,
     bool autoFullScreenFlag = false,
   }) async {
+    final queryId = ProgressTrace.enabled ? ProgressTrace.nextId() : 0;
+    traceProgress('playUrl.query.begin', {
+      'query': queryId,
+      'fromReset': fromReset,
+      'reinitialize': reinitializePlayer,
+      'explicitProgressMs': args['progress'],
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     if (isFileSource) {
       return initPlayerIfNeeded(autoFullScreenFlag);
     }
     if (isQuerying) {
+      traceProgress('playUrl.query.skip', {'query': queryId, 'reason': 'alreadyQuerying'});
       return;
     }
     isQuerying = true;
@@ -1138,6 +1230,7 @@ class VideoDetailController extends GetxController
     await _queryVideoUrl(fromReset, autoFullScreenFlag, reinitializePlayer);
     } finally {
       isQuerying = false;
+      traceProgress('playUrl.query.end', {'query': queryId});
     }
   }
 
@@ -1186,6 +1279,13 @@ class VideoDetailController extends GetxController
 
     if (result case Success(:final response)) {
       data = response;
+      traceProgress('playUrl.parsed', {
+        'lastPlayTimeMs': data.lastPlayTime,
+        'lastPlayCid': data.lastPlayCid,
+        'timeLengthMs': data.timeLength,
+        'hasDash': data.dash != null,
+        'durlCount': data.durl?.length,
+      });
       if (data.dash != null) await _supplementVideoQualities();
 
       languages.value = data.language?.items;
@@ -1206,6 +1306,10 @@ class VideoDetailController extends GetxController
         } else if (playUrlStartTime != null) {
           defaultST = playUrlStartTime;
         }
+        traceProgress('playUrl.startSelected', {
+          'explicitProgressMs': progress,
+          'resolvedMs': playUrlStartTime?.inMilliseconds,
+        });
       }
 
       if (!isUgc && !fromReset && plPlayerController.enablePgcSkip) {
@@ -1672,7 +1776,9 @@ class VideoDetailController extends GetxController
   }
 
   Future<void> _queryPlayInfo() async {
+    final infoId = ProgressTrace.enabled ? ProgressTrace.nextId() : 0;
     final requestedCid = cid.value;
+    traceProgress('playInfo.begin', {'info': infoId, 'requestedCid': requestedCid});
     vttSubtitles.clear();
     vttSubtitlesIndex.value = 0;
     // 副字幕不跨 P/视频保留;同时清掉 mpv 的 secondary-sid 选项,
@@ -1686,8 +1792,21 @@ class VideoDetailController extends GetxController
       cid: cid.value,
       seasonId: seasonId,
       epId: epId,
+      traceId: ProgressTrace.enabled ? infoId : null,
     );
+    traceProgress('playInfo.return', {'info': infoId, 'requestedCid': requestedCid, 'success': res is Success});
     if (res case Success(:final response)) {
+      traceProgress('playInfo.resumeDecision', {
+        'info': infoId,
+        'requestedCid': requestedCid,
+        'requestStillCurrent': requestedCid == cid.value,
+        'lastPlayTimeMs': response.lastPlayTime,
+        'lastPlayCid': response.lastPlayCid,
+        'cidAllowed': _canUseLastPlayTime(response.lastPlayCid),
+        'differentAccounts': Accounts.get(AccountType.video).mid != Accounts.get(AccountType.heartbeat).mid,
+        'atBeginning': plPlayerController.position.value <= 3,
+        'sourceMatchesPage': plPlayerController.isCurrentVideoSource(bvid: bvid, cid: cid.value),
+      });
       if (requestedCid == cid.value) {
         final dmMask = response.dmMask;
         danmakuMaskController.setSource(
@@ -1700,10 +1819,12 @@ class VideoDetailController extends GetxController
         if (Accounts.get(AccountType.video).mid !=
             Accounts.get(AccountType.heartbeat).mid) {
           if (plPlayerController.position.value <= 3) {
+            traceProgress('resume.seekRequested', {'info': infoId, 'targetMs': response.lastPlayTime});
             plPlayerController.seekTo(
               Duration(milliseconds: response.lastPlayTime!),
             );
             SmartDialog.showToast('已跳转至上次观看位置');
+            traceProgress('resume.toastShown', {'info': infoId, 'targetMs': response.lastPlayTime});
           }
         }
       }
@@ -1729,6 +1850,7 @@ class VideoDetailController extends GetxController
             if (pages != null && pages.length > 1) {
               final index = pages.indexWhere((item) => item.cid == lastCid);
               if (index != -1) {
+                traceProgress('playInfo.continuePart', {'lastCid': lastCid, 'index': index});
                 onAddItem(index);
               }
             }
@@ -1792,6 +1914,10 @@ class VideoDetailController extends GetxController
   }
 
   void makeHeartBeat() {
+    traceProgress('page.heartbeat.request', {
+      'enabled': plPlayerController.enableHeart,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     if (plPlayerController.enableHeart &&
         !plPlayerController.playerStatus.isCompleted &&
         playedTime != null) {
@@ -1818,6 +1944,7 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    traceProgress('page.onClose', {'enteringPip': isEnteringPip});
     plPlayerController.onNeedsPlayerInit = null;
     if (isEnteringPip) {
       // 正在进入小窗，保留资源
@@ -1850,6 +1977,10 @@ class VideoDetailController extends GetxController
   }
 
   void onReset({bool isStein = false}) {
+    traceProgress('page.onReset', {
+      'isStein': isStein,
+      'caller': ProgressTrace.enabled ? ProgressTrace.caller() : null,
+    });
     if (isFileSource) {
       cacheLocalProgress();
     }

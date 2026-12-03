@@ -823,6 +823,7 @@ abstract final class VideoHttp {
     Object? seasonId,
     Object? subType,
     required VideoType videoType,
+    int? traceId,
   }) {
     final isPugv = videoType == VideoType.pugv;
     return Request().post(
@@ -837,7 +838,10 @@ abstract final class VideoHttp {
         'played_time': progress,
         'csrf': Accounts.heartbeat.csrf,
       },
-      options: Options(contentType: Headers.formUrlEncodedContentType),
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        extra: traceId == null ? null : {'_progressTraceHeartbeat': traceId},
+      ),
     );
   }
 
@@ -954,10 +958,12 @@ abstract final class VideoHttp {
     required int cid,
     dynamic seasonId,
     dynamic epId,
+    int? traceId,
   }) async {
     assert(aid != null || bvid != null);
     final res = await Request().get(
       Api.playInfo,
+      options: traceId == null ? null : Options(extra: {'_progressTraceInfo': traceId}),
       queryParameters: await WbiSign.makSign({
         'aid': ?aid,
         'bvid': ?bvid,

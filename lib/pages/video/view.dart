@@ -78,6 +78,7 @@ import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/progress_trace.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -645,7 +646,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 获取视频资源，初始化播放器
   void videoSourceInit() {
-    videoDetailController.queryVideoUrl(autoFullScreenFlag: true);
+    videoDetailController
+      ..traceProgress('page.videoSourceInit')
+      ..queryVideoUrl(autoFullScreenFlag: true);
     if (videoDetailController.autoPlay) {
       plPlayerController = videoDetailController.plPlayerController;
       plPlayerController!
@@ -654,12 +657,26 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
+  int _traceIgnoredAt = -10000;
+  int? _traceIgnoredPositionMs;
+
   void positionListener(Duration position) {
     final plPlayerController = videoDetailController.plPlayerController;
     if (!plPlayerController.isCurrentVideoSource(
       bvid: videoDetailController.bvid,
       cid: videoDetailController.cid.value,
     )) {
+      if (ProgressTrace.enabled) {
+        final ms = position.inMilliseconds;
+        final previous = _traceIgnoredPositionMs;
+        final now = ProgressTrace.elapsedMs;
+        if (previous == null || (ms - previous).abs() >= 2000 ||
+            (ms == 0 && previous != 0) || now - _traceIgnoredAt >= 1000) {
+          videoDetailController.traceProgress('page.positionIgnored', {'eventMs': ms});
+          _traceIgnoredAt = now;
+        }
+        _traceIgnoredPositionMs = ms;
+      }
       return;
     }
     videoDetailController.playedTime = position;
@@ -668,6 +685,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    videoDetailController.traceProgress('page.lifecycle', {'lifecycle': state.name});
     final isResume = state == .resumed;
     final ctr = videoDetailController.plPlayerController..visible = isResume;
     if (isResume) {
@@ -828,6 +846,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
+    videoDetailController.traceProgress('page.dispose');
     VideoStackManager.decrement(); // 减少视频页面层级追踪
     // 仍是 owner 才释放；被下层页面在 didPopNext 收回后这里不能再清
     if (identical(videoDetailController.pageOwner, this)) {
@@ -893,6 +912,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   // 离开当前页面时
   void didPushNext() {
+    videoDetailController.traceProgress('page.didPushNext');
     super.didPushNext();
     _paneResizerKey.currentState?.cancelEditing();
     isShowing = false;
@@ -958,6 +978,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   @override
   // 返回当前页面时
   void didPopNext() async {
+    videoDetailController.traceProgress('page.didPopNext');
     super.didPopNext();
 
     // 收回 controller 级 GlobalKey 的挂载权：上层（可能复用同一 controller 的）
@@ -3154,6 +3175,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void _handleInAppPipCloseCleanup() {
+    videoDetailController.traceProgress('page.pipClose');
     if (videoDetailController.plPlayerController.isCloseAll) {
       return;
     }

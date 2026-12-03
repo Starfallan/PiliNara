@@ -10,6 +10,7 @@ import 'package:PiliPlus/utils/accounts/api_type.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/progress_trace.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
@@ -21,6 +22,67 @@ final _setCookieReg = RegExp('(?<=)(,)(?=[^;]+?=)');
 
 class AccountManager extends Interceptor {
   AccountManager();
+
+  static void _traceProgressRequest(
+    String phase,
+    RequestOptions options, {
+    Response? response,
+    Object? error,
+  }) {
+    if (!ProgressTrace.enabled || !const {
+      Api.playInfo, Api.ugcUrl, Api.pgcUrl, Api.pugvUrl, Api.ogvUrl, Api.heartBeat,
+    }.contains(options.path)) {
+      return;
+    }
+    try {
+      final id = options.extra['_progressTraceId'] ??= ProgressTrace.nextId();
+      if (phase == 'request') {
+        options.extra['_progressTraceAttempt'] =
+            (options.extra['_progressTraceAttempt'] as int? ?? 0) + 1;
+      }
+      final account = options.extra['account'] as Account?;
+      final params = options.queryParameters;
+      final body = options.data;
+      final payload = response?.data;
+      final data = payload is Map ? payload['data'] ?? payload['result'] : null;
+      final progressData = data is Map ? data : const {};
+      ProgressTrace.event('http.$phase', {
+        'request': id,
+        'heartbeat': options.extra['_progressTraceHeartbeat'],
+        'info': options.extra['_progressTraceInfo'],
+        'attempt': options.extra['_progressTraceAttempt'],
+        'path': options.path,
+        'method': options.method,
+        'accountMid': account?.mid,
+        'loggedIn': account?.isLogin,
+        'videoMid': Accounts.get(AccountType.video).mid,
+        'recordingMid': Accounts.get(AccountType.heartbeat).mid,
+        for (final key in const ['bvid', 'avid', 'cid', 'ep_id', 'season_id', 'qn'])
+          if (params.containsKey(key)) key: params[key],
+        if (body is Map)
+          for (final key in const ['bvid', 'aid', 'cid', 'epid', 'sid', 'type', 'sub_type', 'played_time'])
+            if (body.containsKey(key)) key: body[key],
+        if (response != null) ...{
+          'httpStatus': response.statusCode,
+          'code': payload is Map ? payload['code'] : null,
+          'lastPlayTimeMs': progressData['last_play_time'],
+          'lastPlayCid': progressData['last_play_cid'],
+          'responseCid': progressData['cid'],
+          'responseBvid': progressData['bvid'],
+          'responseLoginMid': progressData['login_mid'],
+          'timeLengthMs': progressData['timelength'],
+          'hasDash': progressData['dash'] != null,
+          'hasDurl': progressData['durl'] != null,
+          'watchProgress': progressData['watch_progress'],
+        },
+        if (error != null) 'error': ProgressTrace.clean(error),
+      });
+    } catch (e) {
+      ProgressTrace.event('trace.snapshotError', {
+        'origin': 'http.$phase', 'error': ProgressTrace.clean(e),
+      });
+    }
+  }
 
   static String blockServer = Pref.blockServer;
 
@@ -45,6 +107,7 @@ class AccountManager extends Interceptor {
     final path = options.path;
 
     final account = _bindRequestAccount(options);
+    _traceProgressRequest('request', options);
 
     if (account is NoAccount || _skipCookie(path)) return handler.next(options);
 
@@ -111,6 +174,7 @@ class AccountManager extends Interceptor {
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
+    _traceProgressRequest('response', response.requestOptions, response: response);
     if (_boundRequestAccount(response.requestOptions) case final account?) {
       final future = _saveCookies(
         account,
@@ -136,6 +200,7 @@ class AccountManager extends Interceptor {
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     final options = err.requestOptions;
+    _traceProgressRequest('error', options, response: err.response, error: err.type.name);
     if (options.responseType == ResponseType.stream) {
       return handler.next(err);
     }
