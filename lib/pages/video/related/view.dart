@@ -1,3 +1,7 @@
+import 'dart:math';
+
+import 'package:PiliPlus/common/skeleton/video_card_h.dart';
+import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -15,7 +19,7 @@ class RelatedVideoPanel extends StatefulWidget {
   State<RelatedVideoPanel> createState() => _RelatedVideoPanelState();
 }
 
-class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
+class _RelatedVideoPanelState extends State<RelatedVideoPanel> {
   late final RelatedController _relatedController;
 
   @override
@@ -29,15 +33,54 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
 
   @override
   Widget build(BuildContext context) {
-    return SliverPadding(
-      padding: const EdgeInsets.only(top: 7, bottom: 100),
-      sliver: Obx(() => _buildBody(_relatedController.loadingState.value)),
+    final textScaler = MediaQuery.textScalerOf(context);
+    final titleSize = Theme.of(context).textTheme.bodyMedium!.fontSize!;
+    final textScale = max(
+      1.0,
+      max(textScaler.scale(12) / 12, textScaler.scale(titleSize) / titleSize),
+    );
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        // 保留列宽偏好，但每列至少 300dp；默认字号下 600dp 才进入双栏。
+        final columns = max(
+          1,
+          min(
+            (width / (Grid.smallCardWidth * 2)).ceil(),
+            (width / (300 * textScale)).floor(),
+          ),
+        );
+        final gridDelegate = SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          mainAxisExtent: 110 * textScale,
+          mainAxisSpacing: 2,
+        );
+        return SliverPadding(
+          padding: const EdgeInsets.only(top: 7, bottom: 100),
+          sliver: Obx(() => _buildBody(
+            _relatedController.loadingState.value,
+            gridDelegate,
+          )),
+        );
+      },
     );
   }
 
-  Widget _buildBody(LoadingState<List<HotVideoItemModel>?> loadingState) {
+  Widget _buildBody(
+    LoadingState<List<HotVideoItemModel>?> loadingState,
+    SliverGridDelegate gridDelegate,
+  ) {
     return switch (loadingState) {
-      Loading() => gridSkeleton,
+      Loading() => SliverGrid(
+        gridDelegate: gridDelegate,
+        delegate: const SliverSingleChildDelegate(
+          count: 10,
+          child: Align(
+            alignment: .topCenter,
+            child: SizedBox(height: 110, child: VideoCardHSkeleton()),
+          ),
+        ),
+      ),
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
@@ -45,6 +88,7 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
                 itemBuilder: (context, index) {
                   return VideoCardH(
                     videoItem: response[index],
+                    adaptive: true,
                     onRemove: () => _relatedController.loadingState
                       ..value.data!.removeAt(index)
                       ..refresh(),
