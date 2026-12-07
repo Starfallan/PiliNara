@@ -1971,13 +1971,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             enableAutoLongPressSpeed ? playbackSpeed * 2 : longPressSpeed,
           );
           if (longPressStatus.value) {
-            speedLockHint.value = SpeedLockHint.swipeUpToLock;
+            speedLockHint.value = Pref.enableLongPressSpeedLock
+                ? SpeedLockHint.swipeUpToLock
+                : SpeedLockHint.none;
           }
         }
       }
     } else {
       // 预备态在松手时提交；系统打断（cancel）一律不提交
-      final bool commit = _speedLockArmed && !isCancel;
+      final bool commit =
+          _speedLockArmed &&
+          !isCancel &&
+          (speedLocked || Pref.enableLongPressSpeedLock);
       _speedLockArmed = false;
       longPressStatus.value = val;
       if (speedLocked) {
@@ -2014,7 +2019,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   /// [playerHeight] 为播放器组件实高（决定阈值）。
   /// 越线进入预备态、滑回取消预备，均可反复，提交只发生在松手
   void onLongPressMove(double dy, double playerHeight) {
-    if (!longPressStatus.value) {
+    if (!longPressStatus.value ||
+        (!speedLocked && !Pref.enableLongPressSpeedLock)) {
       return;
     }
     final double threshold = clampDouble(

@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/pages/setting/widgets/switch_item.dart';
+import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/extension/context_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -226,6 +227,17 @@ class _PlaySpeedPageState extends State<PlaySpeedPage> {
               defaultVal: enableAutoLongPressSpeed,
               onChanged: (val) =>
                   setState(() => enableAutoLongPressSpeed = val),
+            ),
+            SetSwitchItem(
+              title: '长按上滑锁定倍速',
+              subtitle: '关闭后仍可长按加速，松手恢复原速度',
+              setKey: SettingBoxKey.enableLongPressSpeedLock,
+              defaultVal: true,
+              onChanged: (val) {
+                if (!val) {
+                  PlPlayerController.instance?.releaseSpeedLock();
+                }
+              },
             ),
             if (!enableAutoLongPressSpeed)
               ListTile(
