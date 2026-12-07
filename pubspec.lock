@@ -1236,7 +1236,7 @@ packages:
     description:
       path: media_kit
       ref: native
-      resolved-ref: "86f0ffe6e69a84066a09a5a525f1410a0b20bc79"
+      resolved-ref: "34610dafebdd20550dacb41c98a99fd06949f9c7"
       url: "https://github.com/Starfallan/media-kit.git"
     source: git
     version: "1.1.11"
