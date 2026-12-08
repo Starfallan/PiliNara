@@ -572,7 +572,68 @@ class DetailItem extends StatelessWidget {
                       SmartDialog.showToast(res ? '更新成功' : '更新失败');
                     },
                   ),
-                if (canDel && entry.isCompleted)
+                if (canDel && entry.segments != null)
+                  CustomPopupMenuItem<void>(
+                    height: 38,
+                    child: const Text('空降片段', style: TextStyle(fontSize: 13)),
+                    onTap: () => showSegmentsDetail(menuContext),
+                  ),
+                if (canDel && entry.isCompleted) ...[
+                  if (entry.ep != null)
+                    CustomPopupMenuItem<void>(
+                      height: 38,
+                      child: const Text(
+                        '更新空降、音量均衡',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      onTap: () async {
+                        final res = await downloadService
+                            .updatePgcSegmentsAndVolume(entry);
+                        SmartDialog.showToast(res ? '更新成功' : '更新失败');
+                      },
+                    )
+                  else ...[
+                    CustomPopupMenuItem<void>(
+                      height: 38,
+                      child: const Text(
+                        '更新合集信息',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      onTap: () async {
+                        final res = await downloadService.updateUgcSeasonInfo(
+                          entry,
+                          refresh: true,
+                        );
+                        SmartDialog.showToast(res ? '更新成功' : '更新失败');
+                      },
+                    ),
+                    CustomPopupMenuItem<void>(
+                      height: 38,
+                      child: const Text(
+                        '更新空降片段',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      onTap: () async {
+                        final res = await downloadService.updateUgcSegments(
+                          entry,
+                        );
+                        SmartDialog.showToast(res ? '更新成功' : '更新失败');
+                      },
+                    ),
+                    CustomPopupMenuItem<void>(
+                      height: 38,
+                      child: const Text(
+                        '更新音量均衡',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                      onTap: () async {
+                        final res = await downloadService.updateUgcVolume(
+                          entry,
+                        );
+                        SmartDialog.showToast(res ? '更新成功' : '更新失败');
+                      },
+                    ),
+                  ],
                   CustomPopupMenuItem<void>(
                     height: 38,
                     child: const Text('更新字幕、分段信息', style: TextStyle(fontSize: 13)),
@@ -581,24 +642,7 @@ class DetailItem extends StatelessWidget {
                       SmartDialog.showToast(res ? '更新成功' : '更新失败');
                     },
                   ),
-                if (canDel && entry.segments != null)
-                  CustomPopupMenuItem<void>(
-                    height: 38,
-                    child: const Text('空降片段', style: TextStyle(fontSize: 13)),
-                    onTap: () => showSegmentsDetail(menuContext),
-                  ),
-                if (canDel)
-                  CustomPopupMenuItem<void>(
-                    height: 38,
-                    child: const Text(
-                      '更新空降片段',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    onTap: () async {
-                      final res = await downloadService.updateSegments(entry);
-                      SmartDialog.showToast(res ? '更新成功' : '更新失败');
-                    },
-                  ),
+                ],
               ],
             );
           },

@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
-
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
@@ -12,30 +8,31 @@ import 'package:PiliPlus/models/common/live/live_contribution_rank_type.dart';
 import 'package:PiliPlus/models/common/live/live_search_type.dart';
 import 'package:PiliPlus/models_new/live/live_area_list/area_item.dart';
 import 'package:PiliPlus/models_new/live/live_area_list/area_list.dart';
+import 'package:PiliPlus/models_new/live/live_config_plugs/data.dart';
 import 'package:PiliPlus/models_new/live/live_contribution_rank/data.dart';
 import 'package:PiliPlus/models_new/live/live_danmaku/danmaku_msg.dart';
-import 'package:PiliPlus/models_new/live/live_dm_block/data.dart';
-import 'package:PiliPlus/models_new/live/live_dm_block/shield_info.dart';
-import 'package:PiliPlus/models_new/live/live_dm_block/shield_user_list.dart';
 import 'package:PiliPlus/models_new/live/live_dm_info/data.dart';
 import 'package:PiliPlus/models_new/live/live_emote/data.dart';
 import 'package:PiliPlus/models_new/live/live_emote/datum.dart';
 import 'package:PiliPlus/models_new/live/live_fans_medal/data.dart';
 import 'package:PiliPlus/models_new/live/live_feed_index/data.dart';
 import 'package:PiliPlus/models_new/live/live_follow/data.dart';
+import 'package:PiliPlus/models_new/live/live_info_by_user/data.dart';
+import 'package:PiliPlus/models_new/live/live_info_by_user/medal.dart';
+import 'package:PiliPlus/models_new/live/live_info_by_user/shield_user_list.dart';
 import 'package:PiliPlus/models_new/live/live_medal_wall/data.dart';
 import 'package:PiliPlus/models_new/live/live_room_info_h5/data.dart';
 import 'package:PiliPlus/models_new/live/live_room_play_info/data.dart';
 import 'package:PiliPlus/models_new/live/live_search/data.dart';
 import 'package:PiliPlus/models_new/live/live_second_list/data.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/data.dart';
+import 'package:PiliPlus/models_new/live/live_trace/data.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/app_sign.dart';
+import 'package:PiliPlus/utils/live_trace_utils.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:hashlib/hashlib.dart' show sha3_384, sha3_512, blake2b512;
 
 abstract final class LiveHttp {
   static Account get recommend => Accounts.get(AccountType.recommend);
@@ -494,7 +491,7 @@ abstract final class LiveHttp {
     }
   }
 
-  static Future<LoadingState<ShieldInfo?>> getLiveInfoByUser(
+  static Future<LoadingState<LiveInfoByUserData>> getLiveInfoByUser(
     Object roomId,
   ) async {
     final res = await Request().get(
@@ -507,7 +504,7 @@ abstract final class LiveHttp {
       }),
     );
     if (res.data['code'] == 0) {
-      return Success(LiveDmBlockData.fromJson(res.data['data']).shieldInfo);
+      return Success(LiveInfoByUserData.fromJson(res.data['data']));
     } else {
       return Error(res.data['message']);
     }
@@ -765,136 +762,6 @@ abstract final class LiveHttp {
     }
   }
 
-  // 直播心跳 - 使用 Constants 中的 appKey/appSec
-
-  // 会话级标识，每次进入直播间生成
-  static String? _hbUuid;
-  static String? _hbClickId;
-  static int _hbSeqId = 0;
-  static Timer? _heartbeatTimer;
-
-  static void startLiveHeartbeat(int roomId, int upId) {
-    cancelLiveHeartbeat();
-    _hbUuid = _generateUuidV4();
-    _hbClickId = _generateUuidV4();
-    _hbSeqId = 0;
-    _mobileHeartBeat(roomId: roomId, upId: upId);
-    _heartbeatTimer = Timer.periodic(
-      const Duration(seconds: 60),
-      (_) => _mobileHeartBeat(roomId: roomId, upId: upId),
-    );
-  }
-
-  static void cancelLiveHeartbeat() {
-    _heartbeatTimer?.cancel();
-    _heartbeatTimer = null;
-    _hbUuid = null;
-    _hbClickId = null;
-    _hbSeqId = 0;
-  }
-
-  static String _generateUuidV4() {
-    final random = Random();
-    return '${_hex(random, 8)}-${_hex(random, 4)}-4${_hex(random, 3)}-'
-        '${_hexVariant(random)}${_hex(random, 3)}-${_hex(random, 12)}';
-  }
-
-  static String _hex(Random random, int length) {
-    return List.generate(length, (_) => random.nextInt(16).toRadixString(16)).join();
-  }
-
-  static String _hexVariant(Random random) {
-    return (8 + random.nextInt(4)).toRadixString(16);
-  }
-
-  static String _randomString(int length) {
-    const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    final random = Random();
-    return List.generate(length, (_) => chars[random.nextInt(chars.length)]).join();
-  }
-
-  static String _clientSign(Map<String, dynamic> data) {
-    var d = jsonEncode(data);
-    // SHA-512 -> SHA3-512 -> SHA-384 -> SHA3-384 -> BLAKE2b-512
-    d = sha512.convert(utf8.encode(d)).toString();
-    d = sha3_512.hex(utf8.encode(d));
-    d = sha384.convert(utf8.encode(d)).toString();
-    d = sha3_384.hex(utf8.encode(d));
-    d = blake2b512.hex(utf8.encode(d));
-    return d;
-  }
-
-  static Future<LoadingState<void>> _mobileHeartBeat({
-    required int roomId,
-    required int upId,
-  }) async {
-    final uuid = _hbUuid;
-    final clickId = _hbClickId;
-    if (uuid == null || clickId == null) return const Error('heartbeat not initialized');
-
-    _hbSeqId++;
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-
-    final data = <String, dynamic>{
-      'platform': 'android',
-      'uuid': uuid,
-      'buvid': _randomString(37).toUpperCase(),
-      'seq_id': '$_hbSeqId',
-      'room_id': '$roomId',
-      'parent_id': '6',
-      'area_id': '283',
-      'timestamp': '${now - 60}',
-      'secret_key': 'axoaadsffcazxksectbbb',
-      'watch_time': '60',
-      'up_id': '$upId',
-      'up_level': '40',
-      'jump_from': '30000',
-      'gu_id': _randomString(43).toLowerCase(),
-      'play_type': '0',
-      'play_url': '',
-      's_time': '0',
-      'data_behavior_id': '',
-      'data_source_id': '',
-      'up_session': 'l:one:live:record:$roomId:${now - 88888}',
-      'visit_id': _randomString(32).toLowerCase(),
-      'watch_status': '',
-      'click_id': clickId,
-      'session_id': '',
-      'player_type': '0',
-      'client_ts': '$now',
-    };
-
-    // client_sign: 固定哈希链
-    final cs = _clientSign(Map<String, dynamic>.from(data));
-    data['client_sign'] = cs;
-
-    // AppSign
-    final accessKey = Accounts.heartbeat.accessKey;
-    if (accessKey != null) {
-      data['access_key'] = accessKey;
-    }
-    data['actionKey'] = 'appkey';
-    AppSign.appSign(data);
-
-    try {
-      final res = await Request().post(
-        Api.mobileHeartBeat,
-        data: data,
-        options: Options(
-          contentType: Headers.formUrlEncodedContentType,
-          extra: {'account': Accounts.heartbeat},
-          headers: {'user-agent': Constants.userAgent},
-        ),
-      );
-      if (res.data?['code'] == 0) {
-        return const Success(null);
-      }
-      return Error(res.data?['message'] ?? 'heartbeat failed');
-    } catch (e) {
-      return Error(e.toString());
-    }
-  }
-
   static Future<LoadingState<void>> liveFeedback(
     Object roomId,
     Object id,
@@ -932,37 +799,6 @@ abstract final class LiveHttp {
     }
   }
 
-  static Future<LoadingState<FansMedalPanelData>> fansMedalPanel({
-    required Object roomId,
-    required Object targetId,
-    int page = 1,
-  }) async {
-    final params = <String, dynamic>{
-      'access_key': ?Accounts.main.accessKey,
-      'actionKey': 'appkey',
-      'platform': 'android',
-      'statistics': Constants.statisticsApp,
-      'room_id': roomId,
-      'target_id': targetId,
-      'page': page,
-      'page_size': 50,
-    };
-    AppSign.appSign(params);
-    final res = await Request().get(
-      Api.liveFansMedalPanel,
-      queryParameters: params,
-    );
-    if (res.data['code'] == 0) {
-      try {
-        return Success(FansMedalPanelData.fromJson(res.data['data']));
-      } catch (e) {
-        return Error(e.toString());
-      }
-    } else {
-      return Error(res.data['message']);
-    }
-  }
-
   static Future<LoadingState<String?>> liveMedalName(Object uid) async {
     final res = await Request().get(
       Api.liveMasterInfo,
@@ -979,25 +815,130 @@ abstract final class LiveHttp {
     }
   }
 
-  static Future<LoadingState<void>> _fansMedalAction(
-    String url, {
-    required Object medalId,
-    required Object targetId,
+  static Future<LoadingState<LiveTraceResp>> liveTraceE({
+    required LiveTraceReq traceReq,
+    required Account heartbeat,
   }) async {
-    final params = <String, dynamic>{
-      'access_key': ?Accounts.main.accessKey,
-      'actionKey': 'appkey',
-      'platform': 'android',
-      'statistics': Constants.statisticsApp,
-      'medal_id': medalId,
-      'medal_type': 1,
-      'source': 1,
-      'target_id': targetId,
-    };
-    AppSign.appSign(params);
     final res = await Request().post(
-      url,
-      data: params,
+      Api.liveTraceE,
+      queryParameters: await WbiSign.makSign({
+        'id': traceReq.id,
+        'device': traceReq.device,
+        'ruid': traceReq.ruid,
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'is_patch': 0,
+        'heart_beat': const [],
+        'ua': BrowserUa.pc,
+        'web_location': '444.8',
+        'csrf': heartbeat.csrf,
+      }),
+    );
+    if (res.data['code'] == 0) {
+      try {
+        traceReq.seqId++;
+        return Success(LiveTraceResp.fromJson(res.data['data']));
+      } catch (e) {
+        return Error(e.toString());
+      }
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<LiveTraceResp>> liveTraceX({
+    required LiveTraceReq traceReq,
+    required LiveTraceResp traceResp,
+    required Account heartbeat,
+  }) async {
+    final tsMs = DateTime.now().millisecondsSinceEpoch;
+    final s = LiveTraceUtils.buildX25KnSignature(
+      traceReq: traceReq,
+      traceResp: traceResp,
+      tsMs: tsMs,
+    );
+    if (s == null) return const Error(null);
+    final res = await Request().post(
+      Api.liveTraceX,
+      queryParameters: await WbiSign.makSign({
+        's': s,
+        'id': traceReq.id,
+        'device': traceReq.device,
+        'ruid': traceReq.ruid,
+        'ets': traceResp.timestamp,
+        'benchmark': traceResp.secretKey,
+        'time': traceResp.interval,
+        'ts': tsMs,
+        'ua': BrowserUa.pc,
+        'trackid': '-99998',
+        'web_location': '444.8',
+        'csrf': heartbeat.csrf,
+      }),
+    );
+    if (res.data['code'] == 0) {
+      try {
+        traceReq.seqId++;
+        return Success(LiveTraceResp.fromJson(res.data['data']));
+      } catch (e) {
+        return Error(e.toString());
+      }
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<FansMedalData>> fansMedalPanel({
+    required int page,
+    int pageSize = 20,
+    Object? roomId,
+    Object? targetId, // ruid
+  }) async {
+    final res = await Request().get(
+      Api.fansMedalPanel,
+      queryParameters: {
+        'page': page,
+        'page_size': pageSize,
+        'room_id': ?roomId,
+        'target_id': ?targetId,
+      },
+    );
+    if (res.data['code'] == 0) {
+      return Success(FansMedalData.fromJson(res.data['data']));
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<Medal>> userMedalInfo({
+    required Object uid,
+    required Object upId,
+  }) async {
+    final res = await Request().get(
+      Api.userMedalInfo,
+      queryParameters: {
+        'uid': uid,
+        'up_uid': upId,
+      },
+    );
+    if (res.data['code'] == 0) {
+      return Success(Medal.fromJson(res.data['data']));
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<void>> wearFansMedal({
+    required Object medalId,
+  }) async {
+    final csrf = Accounts.main.csrf;
+    final res = await Request().post(
+      Api.wearFansMedal,
+      data: {
+        'medal_id': medalId,
+        'target_id': 0,
+        'room_id': 0,
+        'csrf_token': csrf,
+        'csrf': csrf,
+      },
       options: Options(contentType: Headers.formUrlEncodedContentType),
     );
     if (res.data['code'] == 0) {
@@ -1007,23 +948,73 @@ abstract final class LiveHttp {
     }
   }
 
-  static Future<LoadingState<void>> fansMedalWear({
-    required Object medalId,
-    required Object targetId,
-  }) =>
-      _fansMedalAction(
-        Api.liveFansMedalWear,
-        medalId: medalId,
-        targetId: targetId,
-      );
+  static Future<LoadingState<void>> takeOffFansMedal() async {
+    final csrf = Accounts.main.csrf;
+    final res = await Request().post(
+      Api.takeOffFansMedal,
+      data: {
+        'target_id': 0,
+        'room_id': 0,
+        'csrf_token': csrf,
+        'csrf': csrf,
+      },
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    if (res.data['code'] == 0) {
+      return const Success(null);
+    } else {
+      return Error(res.data['message']);
+    }
+  }
 
-  static Future<LoadingState<void>> fansMedalTakeOff({
+  static Future<LoadingState<void>> delFansMedal({
     required Object medalId,
-    required Object targetId,
-  }) =>
-      _fansMedalAction(
-        Api.liveFansMedalTakeOff,
-        medalId: medalId,
-        targetId: targetId,
-      );
+  }) async {
+    final csrf = Accounts.main.csrf;
+    final res = await Request().post(
+      Api.delFansMedal,
+      data: {
+        'medal_id': medalId,
+        'csrf_token': csrf,
+        'csrf': csrf,
+      },
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    if (res.data['code'] == 0) {
+      return const Success(null);
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<ConfigPlusData>> liveConfigPlugs() async {
+    final res = await Request().get(Api.liveConfigPlugs);
+    if (res.data['code'] == 0) {
+      return Success(ConfigPlusData.fromJson(res.data['data']));
+    } else {
+      return Error(res.data['message']);
+    }
+  }
+
+  static Future<LoadingState<void>> liveEditPlugs({
+    required String key,
+    required int status,
+  }) async {
+    final csrf = Accounts.main.csrf;
+    final res = await Request().post(
+      Api.liveEditPlugs,
+      data: {
+        'key': key,
+        'status': status,
+        'csrf_token': csrf,
+        'csrf': csrf,
+      },
+      options: Options(contentType: Headers.formUrlEncodedContentType),
+    );
+    if (res.data['code'] == 0) {
+      return const Success(null);
+    } else {
+      return Error(res.data['message']);
+    }
+  }
 }

@@ -94,10 +94,7 @@ class LivePipOverlayService {
     if (saved is! LiveRoomController) {
       return;
     }
-    saved
-      ..closeLiveMsg()
-      ..cancelLiveTimer()
-      ..cancelLikeTimer();
+    saved.disposeAfterPip();
     videoPlayerServiceHandler?.onVideoDetailDispose(saved.heroTag);
   }
 

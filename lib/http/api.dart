@@ -287,9 +287,6 @@ abstract final class Api {
   static const String roomEntryAction =
       '${HttpString.liveBaseUrl}/xlive/web-room/v1/index/roomEntryAction';
 
-  static const String mobileHeartBeat =
-      'https://live-trace.bilibili.com/xlive/data-interface/v1/heartbeat/mobileHeartBeat';
-
   static const String mediaListHistory = '/x/v1/medialist/history';
 
   // 查询视频分P列表 (avid/bvid转cid)
@@ -1037,12 +1034,29 @@ abstract final class Api {
   static const String liveMasterInfo =
       '${HttpString.liveBaseUrl}/live_user/v1/Master/info';
 
-  static const String liveFansMedalPanel =
-      '${HttpString.liveBaseUrl}/xlive/app-ucenter/v1/fansMedal/panel';
+  static const String _liveTrace =
+      '${HttpString.liveTraceBaseUrl}/xlive/data-interface/v1/x25Kn';
 
-  static const String liveFansMedalWear =
-      '${HttpString.liveBaseUrl}/xlive/app-ucenter/v1/fansMedal/wear';
+  static const String liveTraceE = '$_liveTrace/E';
 
-  static const String liveFansMedalTakeOff =
-      '${HttpString.liveBaseUrl}/xlive/app-ucenter/v1/fansMedal/take_off';
+  static const String liveTraceX = '$_liveTrace/X';
+
+  static const String _fansMedal =
+      '${HttpString.liveBaseUrl}/xlive/app-ucenter/v1/fansMedal';
+
+  static const String fansMedalPanel = '$_fansMedal/panel';
+
+  static const String userMedalInfo = '$_fansMedal/user_medal_info';
+
+  static const String wearFansMedal = '$_fansMedal/wear';
+
+  static const String takeOffFansMedal = '$_fansMedal/take_off';
+
+  static const String delFansMedal = '$_fansMedal/web_room/del_medal';
+
+  static const String liveConfigPlugs =
+      '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/labs/ConfigPlugs';
+
+  static const String liveEditPlugs =
+      '${HttpString.liveBaseUrl}/xlive/web-ucenter/v1/labs/EditPlugs';
 }

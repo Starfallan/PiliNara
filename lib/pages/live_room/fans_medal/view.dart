@@ -1,66 +1,85 @@
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
+import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
 import 'package:PiliPlus/models_new/live/live_fans_medal/item.dart';
+import 'package:PiliPlus/pages/fans_medal/controller.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-class FansMedalPanel extends StatelessWidget {
+class FansMedalPanel extends StatefulWidget {
   final LiveRoomController liveRoomController;
+  final VoidCallback? onOpenSetting;
+  final VoidCallback? onOpenManage;
 
   const FansMedalPanel({
     super.key,
     required this.liveRoomController,
+    this.onOpenSetting,
+    this.onOpenManage,
   });
+
+  @override
+  State<FansMedalPanel> createState() => _FansMedalPanelState();
+}
+
+class _FansMedalPanelState extends State<FansMedalPanel> {
+  LiveRoomController get _liveController => widget.liveRoomController;
+  FansMedalController get _medalController => _liveController.medalController;
+
+  @override
+  void initState() {
+    super.initState();
+    _medalController
+      ..roomId = _liveController.roomId
+      ..targetId = _liveController.ruid;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _liveController.getUserMedal();
+      _medalController.onRefresh();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      liveRoomController.loadFansMedal();
-    });
     return Column(
       children: [
-        _TitleBar(liveRoomController: liveRoomController),
+        _TitleBar(
+          medalController: _medalController,
+          onOpenSetting: widget.onOpenSetting,
+          onOpenManage: widget.onOpenManage,
+        ),
         Expanded(
           child: Obx(() {
-            final data = liveRoomController.fansMedalData.value;
-            final loading = liveRoomController.fansMedalLoading.value;
-            final error = liveRoomController.fansMedalError.value;
-
-            if (data == null && loading) {
-              return const SizedBox(height: 160, child: m3eLoading);
-            }
-            if (data == null && error != null) {
-              return _ErrorView(
-                error: error,
-                onRetry: () => liveRoomController.loadFansMedal(force: true),
-              );
-            }
-            if (data == null) {
-              return const SizedBox.shrink();
-            }
-            final items = [
-              ...?data.specialList,
-              ...?data.list,
-            ];
-            if (items.isEmpty) {
-              return Center(
-                child: Text(
-                  '还没有粉丝勋章',
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              );
-            }
-            return _FansMedalList(
-              items: items,
-              liveRoomController: liveRoomController,
-            );
+            return switch (_medalController.loadingState.value) {
+              Loading() => const SizedBox(height: 160, child: m3eLoading),
+              Error(:final errMsg) => _ErrorView(
+                error: errMsg ?? '加载失败',
+                onRetry: _medalController.onRefresh,
+              ),
+              Success(:final response) => () {
+                final items = response ?? const <FansMedalItem>[];
+                if (items.isEmpty) {
+                  return Center(
+                    child: Text(
+                      '还没有粉丝勋章',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  );
+                }
+                return _FansMedalList(
+                  items: items,
+                  liveRoomController: _liveController,
+                  medalController: _medalController,
+                );
+              }(),
+            };
           }),
         ),
       ],
@@ -69,9 +88,15 @@ class FansMedalPanel extends StatelessWidget {
 }
 
 class _TitleBar extends StatelessWidget {
-  final LiveRoomController liveRoomController;
+  final FansMedalController medalController;
+  final VoidCallback? onOpenSetting;
+  final VoidCallback? onOpenManage;
 
-  const _TitleBar({required this.liveRoomController});
+  const _TitleBar({
+    required this.medalController,
+    this.onOpenSetting,
+    this.onOpenManage,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +113,7 @@ class _TitleBar extends StatelessWidget {
             ),
             const Spacer(),
             Obx(() {
-              final total = liveRoomController.fansMedalData.value?.totalNumber;
+              final total = medalController.count.value;
               if (total != null) {
                 return Padding(
                   padding: const EdgeInsets.only(right: 4),
@@ -102,14 +127,22 @@ class _TitleBar extends StatelessWidget {
               }
               return const SizedBox.shrink();
             }),
-            Obx(
-              () => IconButton(
-                icon: const Icon(Icons.refresh, size: 20),
-                onPressed: liveRoomController.fansMedalLoading.value
-                    ? null
-                    : () => liveRoomController.loadFansMedal(force: true),
-                tooltip: '刷新',
+            if (onOpenSetting != null)
+              IconButton(
+                icon: const Icon(Icons.tune_outlined, size: 20),
+                onPressed: onOpenSetting,
+                tooltip: '展示设置',
               ),
+            if (onOpenManage != null)
+              IconButton(
+                icon: const Icon(Icons.open_in_new_outlined, size: 20),
+                onPressed: onOpenManage,
+                tooltip: '勋章管理',
+              ),
+            IconButton(
+              icon: const Icon(Icons.refresh, size: 20),
+              onPressed: medalController.onRefresh,
+              tooltip: '刷新',
             ),
           ],
         ),
@@ -158,10 +191,12 @@ class _ErrorView extends StatelessWidget {
 class _FansMedalList extends StatefulWidget {
   final List<FansMedalItem> items;
   final LiveRoomController liveRoomController;
+  final FansMedalController medalController;
 
   const _FansMedalList({
     required this.items,
     required this.liveRoomController,
+    required this.medalController,
   });
 
   @override
@@ -176,10 +211,10 @@ class _FansMedalListState extends State<_FansMedalList> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.liveRoomController.fansMedalHasMore.value &&
+      if (!widget.medalController.isEnd &&
           _scrollController.hasClients &&
           _scrollController.position.maxScrollExtent == 0) {
-        widget.liveRoomController.loadMoreFansMedal();
+        widget.medalController.onLoadMore();
       }
     });
   }
@@ -192,38 +227,37 @@ class _FansMedalListState extends State<_FansMedalList> {
 
   @override
   Widget build(BuildContext context) {
+    final hasMore = !widget.medalController.isEnd;
+    final itemCount = widget.items.length + (hasMore ? 1 : 0);
     return NotificationListener<ScrollUpdateNotification>(
       onNotification: (notification) {
-        if (notification.metrics.pixels >=
-            notification.metrics.maxScrollExtent - 200) {
-          widget.liveRoomController.loadMoreFansMedal();
+        if (!widget.medalController.isEnd &&
+            notification.metrics.pixels >=
+                notification.metrics.maxScrollExtent - 200) {
+          widget.medalController.onLoadMore();
         }
         return false;
       },
-      child: Obx(() {
-        final hasMore = widget.liveRoomController.fansMedalHasMore.value;
-        final itemCount = widget.items.length + (hasMore ? 1 : 0);
-        return ListView.separated(
-          controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
-          itemCount: itemCount,
-          separatorBuilder: (_, _) => const SizedBox(height: 2),
-          itemBuilder: (context, index) {
-            if (hasMore && index == widget.items.length) {
-              return const SizedBox(
-                height: 48,
-                child: m3eLoading,
-              );
-            }
-            final item = widget.items[index];
-            return _FansMedalTile(
-              item: item,
-              acting: _acting,
-              onTap: () => _handleTap(item),
+      child: ListView.separated(
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
+        itemCount: itemCount,
+        separatorBuilder: (_, _) => const SizedBox(height: 2),
+        itemBuilder: (context, index) {
+          if (hasMore && index == widget.items.length) {
+            return const SizedBox(
+              height: 48,
+              child: m3eLoading,
             );
-          },
-        );
-      }),
+          }
+          final item = widget.items[index];
+          return _FansMedalTile(
+            item: item,
+            acting: _acting,
+            onTap: () => _handleTap(item),
+          );
+        },
+      ),
     );
   }
 
@@ -231,12 +265,21 @@ class _FansMedalListState extends State<_FansMedalList> {
     if (_acting) return;
     setState(() => _acting = true);
     try {
-      if (item.medal?.wearingStatus == 1) {
-        await widget.liveRoomController.takeOffFansMedal(item);
+      final isWearing = item.medal.wearingStatus == 1;
+      final ok = isWearing
+          ? await widget.medalController.onTakeOff(item)
+          : await widget.medalController.onWear(item);
+      if (!ok || !mounted) return;
+      final res = await widget.liveRoomController.getUserMedal();
+      if (!mounted) return;
+      if (isWearing) {
+        SmartDialog.showToast('已取消佩戴');
       } else {
-        final ok = await widget.liveRoomController.wearFansMedal(item);
-        if (ok && mounted) {
-          Navigator.of(context).pop();
+        final medal = widget.liveRoomController.medal.rawValue;
+        if (res && medal != null && medal.id != item.uinfoMedal.id) {
+          SmartDialog.showToast('该直播间不支持展示其他粉丝牌');
+        } else {
+          SmartDialog.showToast('已佩戴 ${item.uinfoMedal.name ?? ''}');
         }
       }
     } finally {
@@ -258,17 +301,16 @@ class _FansMedalTile extends StatelessWidget {
     required this.onTap,
   });
 
-  bool get _isWearing => item.medal?.wearingStatus == 1;
+  bool get _isWearing => item.medal.wearingStatus == 1;
 
   /// 亲密度与今日上限合并为一行，让进度条独占整行、各项等长
   String? get _supportingText {
     final medal = item.medal;
-    if (medal == null) return null;
     final parts = [
-      if (medal.nextIntimacy case final next? when next > 0)
-        '${medal.intimacy ?? 0}/$next 亲密度',
-      if (medal.dayLimit case final limit?)
-        '今日上限 ${NumUtils.numFormat(medal.todayFeed ?? 0)}/${NumUtils.numFormat(limit)}',
+      if (medal.nextIntimacy > 0)
+        '${medal.intimacy}/${medal.nextIntimacy} 亲密度',
+      if (medal.dayLimit > 0)
+        '今日上限 ${NumUtils.numFormat(medal.todayFeed)}/${NumUtils.numFormat(medal.dayLimit)}',
     ];
     return parts.isEmpty ? null : parts.join(' · ');
   }
@@ -307,7 +349,7 @@ class _FansMedalTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: NetworkImgLayer(
-                      src: item.anchorAvatar ?? '',
+                      src: item.anchorInfo.avatar ?? '',
                       width: 40,
                       height: 40,
                       type: ImageType.avatar,
@@ -336,7 +378,7 @@ class _FansMedalTile extends StatelessWidget {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                item.anchorName ?? '',
+                                item.anchorInfo.nickName,
                                 style: theme.textTheme.bodyLarge?.copyWith(
                                   color: foregroundColor,
                                 ),
@@ -347,13 +389,12 @@ class _FansMedalTile extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        if (item.medal?.nextIntimacy != null &&
-                            item.medal!.nextIntimacy! > 0)
+                        if (item.medal.nextIntimacy > 0)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: LinearProgressIndicator(
-                              value: ((item.medal?.intimacy ?? 0) /
-                                      item.medal!.nextIntimacy!)
+                              value: (item.medal.intimacy /
+                                      item.medal.nextIntimacy)
                                   .clamp(0.0, 1.0),
                               minHeight: 4,
                               // 默认轨道色就是 secondaryContainer，与佩戴中的容器色同色会整段隐形
@@ -400,20 +441,20 @@ class _FansMedalTile extends StatelessWidget {
 
   Widget _buildMedalChip(BuildContext context) {
     final uinfoMedal = item.uinfoMedal;
-    if (uinfoMedal?.name != null &&
-        uinfoMedal?.level != null &&
-        uinfoMedal?.v2MedalColorStart != null &&
-        uinfoMedal?.v2MedalColorStart!.isNotEmpty == true &&
-        uinfoMedal?.v2MedalColorText != null &&
-        uinfoMedal?.v2MedalColorText!.isNotEmpty == true) {
+    if (uinfoMedal.name != null &&
+        uinfoMedal.level != null &&
+        uinfoMedal.v2MedalColorStart != null &&
+        uinfoMedal.v2MedalColorStart!.isNotEmpty &&
+        uinfoMedal.v2MedalColorText != null &&
+        uinfoMedal.v2MedalColorText!.isNotEmpty) {
       return MedalWidget.fromMedalInfo(
-        medal: uinfoMedal!,
+        medal: uinfoMedal,
         padding: MedalWidget.mediumPadding,
       );
     }
     return MedalWidget(
-      medalName: item.medal?.medalName ?? '',
-      level: item.medal?.level ?? 0,
+      medalName: uinfoMedal.name ?? '',
+      level: uinfoMedal.level ?? 0,
       backgroundColor: const Color(0xCC919298),
       nameColor: Colors.white,
       padding: MedalWidget.mediumPadding,

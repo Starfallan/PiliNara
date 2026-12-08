@@ -15,12 +15,18 @@ abstract final class ApiType {
       Api.roomEntryAction,
       Api.liveLikeReport,
       Api.mediaListHistory,
+
+      // live trace
+      Api.liveTraceE,
+      Api.liveTraceX,
+
       // Api.historyList,
       // Api.pauseHistory,
       // Api.clearHistory,
       // Api.delHistory,
       // Api.searchHistory,
       // Api.historyStatus,
+
       // progress
       Api.pgcInfo,
       Api.pugvInfo,
@@ -35,7 +41,6 @@ abstract final class ApiType {
       Api.seasonArchives,
       Api.seriesArchives,
       Api.liveRoomDmToken,
-      Api.mobileHeartBeat,
       Api.liveRoomDmPrefetch,
       Api.superChatMsg,
       Api.getLiveInfoByUser,
