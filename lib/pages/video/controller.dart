@@ -188,6 +188,23 @@ class VideoDetailController extends GetxController
   bool _initialProgressSelected = false;
   int _sourceRevision = 0;
   Duration? playedTime;
+  bool _acceptingAudioSync = false;
+  Duration? _pendingAudioSyncPosition;
+
+  void syncPositionFromAudio(Duration position) {
+    if (!_acceptingAudioSync) return;
+    playedTime = position;
+    _pendingAudioSyncPosition = position;
+    _playbackResume.cancel();
+  }
+
+  Duration? consumePendingAudioSyncPosition() {
+    _acceptingAudioSync = false;
+    final pos = _pendingAudioSyncPosition;
+    _pendingAudioSyncPosition = null;
+    return pos;
+  }
+
   String playedTimePos(bool hasParams) {
     final pos = playedTime?.inMilliseconds;
     if (pos != null && pos > 0) {
@@ -1922,6 +1939,8 @@ class VideoDetailController extends GetxController
       ..dispose();
     subtitles.clear();
     vttSubtitles.clear();
+    _acceptingAudioSync = false;
+    _pendingAudioSyncPosition = null;
     danmakuMaskController.dispose();
     Get.delete<AiChatController>(tag: heroTag);
     super.onClose();
@@ -1933,6 +1952,8 @@ class VideoDetailController extends GetxController
     }
 
     playedTime = null;
+    _acceptingAudioSync = false;
+    _pendingAudioSyncPosition = null;
     _sourceRevision++;
     isQuerying = false;
     _playInfoFuture = null;
@@ -2223,6 +2244,8 @@ class VideoDetailController extends GetxController
         }
       } catch (_) {}
     }
+    _pendingAudioSyncPosition = null;
+    _acceptingAudioSync = _autoPlay.value;
     AudioPage.toAudioPage(
       itemType: 1,
       id: id,

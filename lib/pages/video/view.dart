@@ -1038,32 +1038,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       videoDetailController.plPlayerController.positionInMilliseconds,
     );
 
-    // 如果是从开启新页面方式（Get.toNamed）从小窗手动返回，播放器应已在运行，跳过部分重置逻辑
-    final bool fromPip = Get.arguments?['fromPip'] ?? false;
-    if (fromPip) {
-      isShowing = true;
-      _setPlayCallBack();
-      introController.startTimer();
-
-      // 重新恢复 SponsorBlock
-      if (videoDetailController.plPlayerController.enableSponsorBlock &&
-          videoDetailController.segmentList.isNotEmpty) {
-        videoDetailController.initSkip();
-      }
-
-      // didPushNext 时 videoState 被置为 false，需要在这里恢复
-      // 场景：fromPip 页面（如听视频）返回时，播放器已在运行但 videoState 未恢复
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        videoDetailController.videoState.value = true;
-        videoDetailController.videoState.refresh();
-        setState(() {});
-      });
-
-      super.didPopNext();
-      return;
-    }
-
     _setPlayCallBack();
 
     introController.startTimer();
@@ -1092,6 +1066,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       }
     }
 
+    // 消费听视频页写回的待同步进度（普通子页或应用内小窗返回时为 null，避免误回拨）
+    final Duration? audioSyncPos =
+        videoDetailController.consumePendingAudioSyncPosition();
+
     // 检查并恢复播放器实例
     // 场景：1. 播放器被销毁（小窗关闭） 2. 播放器被抢占（在其它页面播放了新的视频/直播）
     bool needsRecovery = false;
@@ -1113,6 +1091,21 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       // 由于小窗可能刚刚被关闭（OverlayEntry 移除），延迟一帧再展开主页播放器，
       // 确保移除生效后两份播放器副本不会同帧共存
       _logSponsorBlock('Restoring current player (delayed refresh)');
+      if (audioSyncPos != null) {
+        plPlayerController!.position.value = audioSyncPos.inSeconds;
+        videoDetailController.danmakuMaskController.updatePosition(
+          audioSyncPos,
+        );
+        if (plPlayerController!.playerStatus.isCompleted &&
+            plPlayerController!.durationInMilliseconds > 0 &&
+            plPlayerController!.durationInMilliseconds -
+                    audioSyncPos.inMilliseconds >
+                1000) {
+          plPlayerController!.playerStatus = PlayerStatus.paused;
+        }
+        await plPlayerController!.seekTo(audioSyncPos, userInitiated: true);
+        if (!mounted || !isShowing) return;
+      }
       // 统一对账：以离开页面/小窗时记录的期望状态为准，对齐实际播放状态。
       // 期望播放但实际暂停（如 didPushNext 未进小窗时暂停、关小窗时暂停）→ 恢复播放；
       // 期望暂停但实际播放 → 暂停（原上游保底暂停的语义）
