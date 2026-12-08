@@ -37,7 +37,9 @@ class MainController extends GetxController
   RxBool? showBottomBar;
   late final bool hideBottomBar;
   late final barHideType = Pref.barHideType;
-  bool useBottomNav = true;
+  bool _preferBottomNav = true;
+  bool get useBottomNav => !useSideBar && _preferBottomNav;
+  set useBottomNav(bool value) => _preferBottomNav = value;
   late dynamic controller;
   final RxInt selectedIndex = 0.obs;
 
