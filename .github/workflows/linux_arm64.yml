@@ -1,0 +1,152 @@
+name: Build for Linux arm64
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "tag"
+        required: false
+        default: ""
+        type: string
+  workflow_dispatch:
+
+jobs:
+  build-linux-app:
+    name: Release Linux arm64
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev webkit2gtk-4.1 libasound2-dev libmpv-dev elfutils
+        shell: bash
+
+      # arm64 的 Linux desktop artifacts 不在官方 manifest 里，flutter-action
+      # 拿不到，只能按 pubspec.yaml 里 pin 的版本 clone 源码；SDK 整个缓存。
+      - name: Read Flutter version
+        id: flutter
+        run: |
+          version=$(awk '/^environment:/{f=1;next} f&&/^[^[:space:]]/{exit} f&&/^[[:space:]]*flutter:/{sub(/^[[:space:]]*flutter:[[:space:]]*/,"");print;exit}' pubspec.yaml \
+            | tr -d "\"'[:space:]")
+          if [ -z "$version" ]; then
+            echo "pubspec.yaml 里没有 environment.flutter" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "FLUTTER_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Flutter version: $version"
+        shell: bash
+
+      - name: Cache Flutter SDK
+        id: flutter-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/flutter
+          key: linux-arm64-${{ steps.flutter.outputs.version }}
+
+      - name: Setup flutter
+        run: |
+          if [ -x "$HOME/flutter/bin/flutter" ]; then
+            echo "Flutter SDK 缓存命中"
+          else
+            echo "Flutter SDK 缓存未命中，clone $FLUTTER_VERSION"
+            git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          fi
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          echo "FLUTTER_ROOT=$HOME/flutter" >> "$GITHUB_ENV"
+          "$HOME/flutter/bin/flutter" --version
+          installed=$("$HOME/flutter/bin/flutter" --version | sed -nE 's/^Flutter ([^ ]+).*/\1/p' | head -1)
+          if [ "$installed" != "$FLUTTER_VERSION" ]; then
+            echo "SDK 版本不符：$installed != $FLUTTER_VERSION" >&2
+            exit 1
+          fi
+        shell: bash
+
+      - name: Set and Extract version
+        shell: pwsh
+        run: lib/scripts/build.ps1
+
+      - name: Apply Patch
+        shell: pwsh
+        run: lib/scripts/patch.ps1 Linux
+
+      - name: Build Linux
+        run: flutter build linux --release --dart-define-from-file=pili_release.json --no-pub
+
+      - name: Package .tar.gz
+        run: tar -zcvf PiliNara_linux_${{ env.version }}_arm64.tar.gz -C build/linux/arm64/release/bundle .
+
+      - name: Package deb
+        run: |
+          printf "建立构建目录...\n"
+          mkdir "PiliNara_linux_${{ env.version }}_arm64"
+          pushd "PiliNara_linux_${{ env.version }}_arm64"
+          mkdir -p opt/PiliNara
+          mkdir -p usr/share/applications
+          mkdir -p usr/share/icons/hicolor/512x512/apps
+
+          printf "复制文件...\n"
+          cp -r ../build/linux/arm64/release/bundle/* opt/PiliNara
+          cp -r ../assets/linux/DEBIAN .
+          cp ../assets/linux/com.example.pilinara.desktop usr/share/applications
+          cp ../assets/images/logo/logo.png usr/share/icons/hicolor/512x512/apps/pilinara.png
+
+          printf "修改控制文件...\n"
+          # 替换版本号
+          sed -i  "2s/version_need_change/${{ env.version }}/g" DEBIAN/control
+          # assets/linux/DEBIAN/control 里写死 amd64
+          sed -i "s/^Architecture:.*/Architecture: arm64/" DEBIAN/control
+          # 计算安装大小并替换
+          SIZE_KB=$(du -s -b --apparent-size . | awk '{print int($1)}')
+          SIZE_KB=$(($SIZE_KB - $(du -s -b --apparent-size DEBIAN | awk '{print int($1)}')))
+          SIZE_KB=$(echo $SIZE_KB | awk '{print int($1/1024 + 0.999)}')
+          printf "\t安装大小: %s KB\n" "$SIZE_KB"
+          sed -i "9s/size_need_change/${SIZE_KB}/g" DEBIAN/control
+
+          printf "生成并写入 md5sums ...\n"
+          md5sum opt/PiliNara/pilinara >> DEBIAN/md5sums
+          md5sum opt/PiliNara/lib/* >> DEBIAN/md5sums
+          md5sum opt/PiliNara/data/icudtl.dat >> DEBIAN/md5sums
+
+          printf "设置权限...\n"
+          chmod 0644 DEBIAN/control
+          chmod 0644 DEBIAN/md5sums
+          chmod 0755 DEBIAN/postinst
+          chmod 0755 DEBIAN/postrm
+          chmod 0755 DEBIAN/prerm
+
+          printf "打包 deb 文件...\n"
+          popd
+          dpkg-deb --build --verbose --root-owner-group "PiliNara_linux_${{ env.version }}_arm64"
+          printf "完成: PiliNara_linux_%s_arm64.deb\n" "${{ env.version }}"
+        shell: bash
+
+      - name: Release
+        if: ${{ github.event.inputs.tag != '' }}
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.event.inputs.tag }}
+          name: ${{ github.event.inputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            PiliNara_linux_*.tar.gz
+            PiliNara_linux_*.deb
+
+      - name: Upload linux targz package
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: Linux_targz_arm64_package
+          path: PiliNara_linux_*.tar.gz
+
+      - name: Upload linux deb package
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: Linux_deb_arm64_package
+          path: PiliNara_linux_*.deb
