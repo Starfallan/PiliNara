@@ -44,7 +44,7 @@ jobs:
 
       - name: Cache Flutter SDK
         id: flutter-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/flutter
           key: linux-arm64-${{ steps.flutter.outputs.version }}
