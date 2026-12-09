@@ -133,6 +133,8 @@ Fork特性：
 - [x] Windows
 - [x] Linux
 
+> **HarmonyOS / OpenHarmony（鸿蒙版）**：由社区组织 [dev4harmony](https://github.com/dev4harmony) 单独维护移植分支，详见下方 [下载 - HarmonyOS](#harmonyos--openharmony鸿蒙版)。
+
 [![Packaging status](https://repology.org/badge/vertical-allrepos/pilinara.svg)](https://repology.org/project/pilinara/versions)
 
 ## refactor
@@ -341,6 +343,14 @@ paru -S pilinara-bin
 yay -S pilinara-bin
 ```
 
+### HarmonyOS / OpenHarmony（鸿蒙版）
+
+感谢 [dev4harmony](https://github.com/dev4harmony) 团队的适配与维护。
+
+- **项目仓库**：[dev4harmony/PiliNara](https://github.com/dev4harmony/PiliNara)（`ohos` 分支，定期同步本仓库更新）
+- **安装包下载**：前往 [dev4harmony/PiliNara Releases](https://github.com/dev4harmony/PiliNara/releases) 下载 `.hap` 安装包
+- **反馈说明**：该版本由第三方独立维护，**鸿蒙端特有的构建或兼容问题请前往 [鸿蒙版仓库](https://github.com/dev4harmony/PiliNara/issues) 反馈**；与鸿蒙无关的通用功能问题可在本仓库提交 issue。
+
 <br/>
 
 ## 声明
@@ -370,12 +380,12 @@ yay -S pilinara-bin
 <br/>
 
 
-## Star History
-
-<a href="https://www.star-history.com/?repos=starfallan%2Fpilinara&type=date&legend=bottom-right">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&legend=top-left" />
- </picture>
+## Star History
+
+<a href="https://www.star-history.com/?repos=starfallan%2Fpilinara&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=starfallan/pilinara&type=date&legend=top-left" />
+ </picture>
 </a>
