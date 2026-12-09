@@ -95,6 +95,8 @@ class WindowController {
         break;
       case nativeapi.WindowUndockedEvent():
         break;
+      case nativeapi.WindowScaleFactorChangedEvent():
+        break;
     }
   }
 

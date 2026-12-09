@@ -1,12 +1,17 @@
 diff --git a/packages/flutter/lib/src/material/progress_indicator.dart b/packages/flutter/lib/src/material/progress_indicator.dart
-index 96cb72bac62..07bfadb685b 100644
+index 96cb72bac62..07bfadb6851 100644
 --- a/packages/flutter/lib/src/material/progress_indicator.dart
 +++ b/packages/flutter/lib/src/material/progress_indicator.dart
-@@ -1279,6 +1279,7 @@ class _RefreshProgressIndicatorPainter extends _CircularProgressIndicatorPainter
+@@ -1279,6 +1279,11 @@ class _RefreshProgressIndicatorPainter extends _CircularProgressIndicatorPainter
  
    @override
    void paint(Canvas canvas, Size size) {
-+    if (size == .zero) return;
      super.paint(canvas, size);
++    // 上游 paintArrowhead 里写了 assert(size.width == size.height)：只要
++    // RefreshIndicator 被布局成非方形（自定义约束、横向 sliver 等），拖动
++    // 到 arrowheadScale > 0 时就会直接抛断言（flutter#30054）。弧形已由
++    // super.paint 画好，这里只需跳过箭头绘制。
++    if (size.width != size.height) return;
      if (arrowheadScale > 0.0) {
        paintArrowhead(canvas, size);
+     }

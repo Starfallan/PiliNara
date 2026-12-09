@@ -62,7 +62,8 @@ $SelectableRegionPatch = "lib/scripts/selectable_region.patch"
 
 # https://github.com/flutter/flutter/issues/132047
 # https://github.com/flutter/flutter/issues/174689
-$EditableTextPatch = "lib/scripts/editable_text.patch"
+# editable_text.patch: fixed upstream in Flutter 3.50.0, no longer applied
+# $EditableTextPatch = "lib/scripts/editable_text.patch"
 
 # set `selectAllOnFocus` to `false` by default
 $TextFieldPatch = "lib/scripts/text_field.patch"
@@ -134,7 +135,7 @@ $reverts = @()
 $patches = @($ModalBarrierPatch, $TextSelectionPatch, $MouseCursorPatch,
             $ImageAnimPatch, $LayoutBuilderPatch, $NavigationDrawerPatch,
             $PopupMenuPatch, $FABPatch, $NullSafetySelectableRegionPatch,
-            $SelectableRegionPatch, $EditableTextPatch, $TextFieldPatch,
+            $SelectableRegionPatch, $TextFieldPatch,
             $ScrollPositionPatch, $ScrollablePatch, $ScrollableGesturePatch,
             $DraggableScrollableSheetPatch, $ScaffoldPatch, $TextPatch,
             $TextPainterPatch, $SliverPatch, $RefreshIndicatorPatch,
