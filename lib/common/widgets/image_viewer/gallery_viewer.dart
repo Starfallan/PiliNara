@@ -32,6 +32,7 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
 import 'package:PiliPlus/main.dart' show tmpPadding;
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/utils/cache_policy.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
@@ -444,7 +445,15 @@ class _GalleryViewerState extends State<GalleryViewer>
         final isLongPic = item.isLongPic;
         child = Image(
           key: _key,
-          image: CachedNetworkImageProvider(_getActualUrl(item.url)),
+          image: ResizeImage.resizeIfNeeded(
+            decodeWidthFor(
+              _containerSize.width,
+              MediaQuery.devicePixelRatioOf(context),
+              isLongPic: isLongPic,
+            ),
+            null,
+            CachedNetworkImageProvider(_getActualUrl(item.url)),
+          ),
           minScale: widget.minScale,
           maxScale: widget.maxScale,
           containerSize: _containerSize,

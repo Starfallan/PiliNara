@@ -19,6 +19,7 @@ import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/services/route_stack_observer.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
+import 'package:PiliPlus/utils/cache_policy.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
@@ -38,6 +39,7 @@ import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:catcher_2/catcher_2.dart';
 import 'package:collection/collection.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dynamic_color/dynamic_color.dart' show DynamicColorPlugin;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -94,6 +96,40 @@ Future<void> _initAppPath() async {
   appSupportDirPath = (await getApplicationSupportDirectory()).path;
 }
 
+/// 按设备物理内存分级设置图片内存缓存上限（拿不到内存信息时用 64MiB）。
+Future<void> _initImageCache() async {
+  final int? deviceMemoryMb = await _deviceMemoryMb();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = deviceMemoryMb == null
+      ? 64 * 1024 * 1024
+      : imageCacheBudgetBytes(deviceMemoryMb);
+}
+
+Future<int?> _deviceMemoryMb() async {
+  try {
+    if (Platform.isAndroid) {
+      return (await DeviceInfoPlugin().androidInfo).physicalRamSize;
+    }
+    if (Platform.isIOS) {
+      return (await DeviceInfoPlugin().iosInfo).physicalRamSize;
+    }
+  } catch (e) {
+    if (kDebugMode) debugPrint('device memory error: $e');
+  }
+  return null;
+}
+
+/// 系统内存压力时丢掉图片缓存，避免被系统 OOM kill。
+final class _ImageCacheMemoryObserver with WidgetsBindingObserver {
+  const _ImageCacheMemoryObserver();
+
+  @override
+  void didHaveMemoryPressure() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  }
+}
+
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
@@ -106,9 +142,11 @@ void main() async {
     DeviceUtils.exitApp();
   }
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
+  WidgetsBinding.instance.addObserver(const _ImageCacheMemoryObserver());
   await Future.wait([
     _initDownPath(),
     _initTmpPath(),
+    _initImageCache(),
     CacheManager.ensureInitialized(),
     FontUtils.init(),
   ]);

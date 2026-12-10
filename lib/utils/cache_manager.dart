@@ -1,6 +1,8 @@
+import 'dart:async' show Timer, unawaited;
 import 'dart:io' show Directory, File;
 
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/utils/cache_policy.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
@@ -27,7 +29,29 @@ abstract final class CacheManager {
   static Future<void> ensureInitialized() => DefaultCacheManager.init(
     maxNrOfCacheLength: Pref.maxCacheSize.toInt(),
     cacheDirectoryProvider: _cacheDirectoryProvider,
-  ).then((i) => manager = i);
+  ).then((i) {
+    manager = i;
+    // 包里只在 init 时清理一次，长会话内缓存会无上限增长
+    // → 启动 30s 后先查一次，之后每 10 分钟一次。
+    Timer(const Duration(seconds: 30), () {
+      unawaited(enforceLimit());
+      Timer.periodic(
+        const Duration(minutes: 10),
+        (_) => unawaited(enforceLimit()),
+      );
+    });
+  });
+
+  // 磁盘缓存硬上限：超过 Pref.maxCacheSize 就清空
+  @pragma('vm:notify-debugger-on-exception')
+  static Future<void> enforceLimit() async {
+    try {
+      if (!shouldTrim(manager.getTotalLength(), Pref.maxCacheSize.toInt())) {
+        return;
+      }
+      await manager.emptyCache();
+    } catch (_) {}
+  }
 
   // 获取缓存目录
   @pragma('vm:notify-debugger-on-exception')
