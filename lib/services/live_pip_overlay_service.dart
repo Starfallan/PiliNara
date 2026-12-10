@@ -272,12 +272,15 @@ class _LivePipWidgetState extends State<LivePipWidget>
   // 过渡,边缘处会"位置先瞬移、尺寸后长大"地抽搐
   bool _instantResize = false;
   Timer? _wheelResizeTimer;
-  double _baseLong = 200; // 当前设备档的长边基准(未乘 _scale),build 时更新
-  double _baseShort = 112;
-  double get _width =>
-      (LivePipOverlayService.isVertical ? _baseShort : _baseLong) * _scale;
-  double get _height =>
-      (LivePipOverlayService.isVertical ? _baseLong : _baseShort) * _scale;
+  Size? _lastScreenSize;
+
+  ({double scale, double width, double height}) _displayGeometry(
+    Size screenSize,
+  ) => PipWindowMemory.resolveDisplayGeometry(
+    _scale,
+    screenSize,
+    isVertical: LivePipOverlayService.isVertical,
+  );
 
   bool _showControls = true;
   Timer? _hideTimer;
@@ -451,17 +454,20 @@ class _LivePipWidgetState extends State<LivePipWidget>
 
   void _onDoubleTap() {
     final screenSize = MediaQuery.of(context).size;
+    final current = _displayGeometry(screenSize);
     // 档位目标同样钳入连续区间(上限按方向分流:横屏 0.95×短边;竖屏
     // factor×min(屏高,屏宽×宽高比),竖屏屏 0.8 / 横屏屏 0.95):窄屏/横屏
-    // 屏幕上 2.0 档由此封顶不再溢出。钳后与当前值几乎重合(已停在封顶
+    // 屏幕上 2.0 档由此封顶不再溢出。钳后与当前显示值几乎重合(已停在封顶
     // 档)则跳回 1.0 档,保证循环不卡死
-    double next = _scale < 1.1 ? 1.5 : (_scale < 1.6 ? 2.0 : 1.0);
+    double next = current.scale < 1.1
+        ? 1.5
+        : (current.scale < 1.6 ? 2.0 : 1.0);
     next = PipWindowMemory.clampScaleContinuous(
       next,
       screenSize,
       isVertical: LivePipOverlayService.isVertical,
     );
-    if ((next - _scale).abs() < 0.05) {
+    if ((next - current.scale).abs() < 0.05) {
       next = PipWindowMemory.clampScaleContinuous(
         1.0,
         screenSize,
@@ -473,14 +479,23 @@ class _LivePipWidgetState extends State<LivePipWidget>
     // 否则贴右窗口放大→缩小会"跑到左边":放大时钳制把 _left 顶到
     // screenW-w2(贴右);缩小时 _left=screenW-w2 落在合法区间内不变,
     // 但右边缘变成 screenW-w2+w3 < screenW,视觉上窗口向左缩。
-    final oldLeft = _left ?? 0.0;
-    final oldTop = _top ?? 0.0;
-    final oldWidth = _width;
-    final oldHeight = _height;
+    final oldWidth = current.width;
+    final oldHeight = current.height;
+    final oldLeft = (_left ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.width - oldWidth))
+        .toDouble();
+    final oldTop = (_top ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.height - oldHeight))
+        .toDouble();
     final distLeft = oldLeft;
     final distRight = screenSize.width - oldLeft - oldWidth;
     final distTop = oldTop;
     final distBottom = screenSize.height - oldTop - oldHeight;
+    final nextGeom = PipWindowMemory.resolveDisplayGeometry(
+      next,
+      screenSize,
+      isVertical: LivePipOverlayService.isVertical,
+    );
 
     setState(() {
       _scale = next;
@@ -488,17 +503,17 @@ class _LivePipWidgetState extends State<LivePipWidget>
       // 水平:距左≤距右则左锚定(_left 不变),否则右锚定(右边缘到屏距离不变)
       final double newLeft = distLeft <= distRight
           ? oldLeft
-          : screenSize.width - distRight - _width;
+          : screenSize.width - distRight - nextGeom.width;
       // 垂直:距上≤距下则上锚定(_top 不变),否则下锚定(下边缘到屏距离不变)
       final double newTop = distTop <= distBottom
           ? oldTop
-          : screenSize.height - distBottom - _height;
+          : screenSize.height - distBottom - nextGeom.height;
       // 兜底钳制,防极端窗口/旋转后越界
       _left = newLeft
-          .clamp(0.0, max(0.0, screenSize.width - _width))
+          .clamp(0.0, max(0.0, screenSize.width - nextGeom.width))
           .toDouble();
       _top = newTop
-          .clamp(0.0, max(0.0, screenSize.height - _height))
+          .clamp(0.0, max(0.0, screenSize.height - nextGeom.height))
           .toDouble();
     });
     PipWindowMemory.scale = _scale;
@@ -508,21 +523,33 @@ class _LivePipWidgetState extends State<LivePipWidget>
 
   // 捏合/滚轮:绕小窗中心把 _scale 设为目标值(钳入连续区间),再钳位置
   void _applyScaleAroundCenter(double targetScale, Size screenSize) {
-    final centerX = _left! + _width / 2;
-    final centerY = _top! + _height / 2;
+    final oldGeom = _displayGeometry(screenSize);
+    final oldLeft = (_left ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.width - oldGeom.width))
+        .toDouble();
+    final oldTop = (_top ?? 0.0)
+        .clamp(0.0, max(0.0, screenSize.height - oldGeom.height))
+        .toDouble();
+    final centerX = oldLeft + oldGeom.width / 2;
+    final centerY = oldTop + oldGeom.height / 2;
     _scale = PipWindowMemory.clampScaleContinuous(
       targetScale,
       screenSize,
       isVertical: LivePipOverlayService.isVertical,
     );
-    _left = centerX - _width / 2; // _width 已反映新 _scale
-    _top = centerY - _height / 2;
-    _clampPositionInScreen(screenSize);
+    final newGeom = _displayGeometry(screenSize);
+    _left = centerX - newGeom.width / 2;
+    _top = centerY - newGeom.height / 2;
+    _clampPositionInScreen(screenSize, newGeom.width, newGeom.height);
   }
 
-  void _clampPositionInScreen(Size screenSize) {
-    _left = _left!.clamp(0.0, max(0.0, screenSize.width - _width)).toDouble();
-    _top = _top!.clamp(0.0, max(0.0, screenSize.height - _height)).toDouble();
+  void _clampPositionInScreen(
+    Size screenSize,
+    double width,
+    double height,
+  ) {
+    _left = _left!.clamp(0.0, max(0.0, screenSize.width - width)).toDouble();
+    _top = _top!.clamp(0.0, max(0.0, screenSize.height - height)).toDouble();
   }
 
   @override
@@ -539,10 +566,9 @@ class _LivePipWidgetState extends State<LivePipWidget>
       final screenSize = MediaQuery.of(context).size;
       final bool isNative = LivePipOverlayService.isNativePip;
 
-      // 系统 PiP 模式下直接铺满窗口，且不执行任何自定义尺寸/位置计算：此时
-      // MediaQuery 给出的是系统 PiP 窗口自身的尺寸（非整屏），若照常钳制会把
-      // 缩放下限强加给小窗并写回会话记忆，退出 PiP 后小窗就永久停在最小档。
+      // 系统 PiP 模式下直接铺满窗口，且不执行任何自定义尺寸/位置计算。
       if (isNative) {
+        _lastScreenSize = null;
         return Positioned.fill(
           child: ColoredBox(
             color: Colors.black,
@@ -556,25 +582,25 @@ class _LivePipWidgetState extends State<LivePipWidget>
         );
       }
 
-      // 按当前窗口短边分档:手机维持现状,平板/桌面放大
-      _baseLong = PipWindowMemory.basePipLong(screenSize);
-      _baseShort = PipWindowMemory.basePipShort(screenSize);
-      // 旋转/窗口尺寸变化后按新屏幕重新钳制 scale:竖屏屏拉大后转横屏时
-      // 上限变小,超出即自动缩小;同时回写会话记忆,恢复时保持缩小后的值
-      _scale = PipWindowMemory.clampScaleContinuous(
-        _scale,
-        screenSize,
-        isVertical: LivePipOverlayService.isVertical,
-      );
-      PipWindowMemory.scale = _scale;
+      // 显示尺寸实时按当前屏幕钳制，绝不反写 _scale 或 PipWindowMemory.scale：
+      // 关闭系统 PiP 后退场/重进应用首帧可能短暂拿到 PiP 尺寸，保持意图值独立后，
+      // 整屏尺寸到达即可自动恢复原大小（与 _left/_top 意图值分离同构）。
+      final geom = _displayGeometry(screenSize);
+      final dispWidth = geom.width;
+      final dispHeight = geom.height;
+      final bool screenSizeChanged =
+          _lastScreenSize != null && _lastScreenSize != screenSize;
+      _lastScreenSize = screenSize;
 
       // 恢复上次摆放位置（会话级记忆）；越界（旋转/窗口尺寸变化）时钳回屏内
-      _left ??= (PipWindowMemory.position?.dx ?? screenSize.width - _width - 16)
-          .clamp(0.0, max(0.0, screenSize.width - _width))
-          .toDouble();
-      _top ??= (PipWindowMemory.position?.dy ?? screenSize.height - _height - 100)
-          .clamp(0.0, max(0.0, screenSize.height - _height))
-          .toDouble();
+      _left ??=
+          (PipWindowMemory.position?.dx ?? screenSize.width - dispWidth - 16)
+              .clamp(0.0, max(0.0, screenSize.width - dispWidth))
+              .toDouble();
+      _top ??=
+          (PipWindowMemory.position?.dy ?? screenSize.height - dispHeight - 100)
+              .clamp(0.0, max(0.0, screenSize.height - dispHeight))
+              .toDouble();
 
       return AnimatedBuilder(
         animation: Listenable.merge([_phaseCtr, _closeCtr, _transition]),
@@ -582,12 +608,17 @@ class _LivePipWidgetState extends State<LivePipWidget>
           final phase = _transition.phase;
           // 显示位置按当前屏幕钳回界内；不回写 _left/_top，窗口恢复时自动归位
           final dispLeft = _left!
-              .clamp(0.0, max(0.0, screenSize.width - _width))
+              .clamp(0.0, max(0.0, screenSize.width - dispWidth))
               .toDouble();
           final dispTop = _top!
-              .clamp(0.0, max(0.0, screenSize.height - _height))
+              .clamp(0.0, max(0.0, screenSize.height - dispHeight))
               .toDouble();
-          final miniRect = Rect.fromLTWH(dispLeft, dispTop, _width, _height);
+          final miniRect = Rect.fromLTWH(
+            dispLeft,
+            dispTop,
+            dispWidth,
+            dispHeight,
+          );
           final progress = PipTransitionCoordinator.animCurve.transform(
             _phaseCtr.value,
           );
@@ -601,7 +632,7 @@ class _LivePipWidgetState extends State<LivePipWidget>
           final bool interactive = phase == PipPhase.active && !_isClosing;
 
           // 控件触控目标随窗口短边自适应
-          final double shortSide = min(_width, _height);
+          final double shortSide = min(dispWidth, dispHeight);
           final double topControl = (shortSide * 0.38)
               .clamp(28.0, 37.0)
               .toDouble();
@@ -613,12 +644,15 @@ class _LivePipWidgetState extends State<LivePipWidget>
           // duration/curve 条件:双击档位切换时位置与尺寸同步 250ms 过渡,
           // 否则右边缘双击放大时"位置先瞬移、尺寸后长大"地抽搐
           // (左边缘因 _left 钳制后仍为 0 不受影响,故仅右侧显现)。
-          // inTransition(收起/归位)与 _instantResize(捏合/滚轮)期间归零,
-          // 与 AnimatedContainer 行为一致。
+          // inTransition(收起/归位)、_instantResize(捏合/滚轮)与 screenSizeChanged
+          // (PiP 退场恢复整屏、转屏、桌面改窗)期间归零,避免跳变飞入。
+          final Duration layoutAnimDuration =
+              inTransition || _instantResize || screenSizeChanged
+              ? Duration.zero
+              : const Duration(milliseconds: 250);
+
           return AnimatedPositioned(
-            duration: inTransition || _instantResize
-                ? Duration.zero
-                : const Duration(milliseconds: 250),
+            duration: layoutAnimDuration,
             curve: Curves.easeOutCubic,
             left: rect.left,
             top: rect.top,
@@ -641,7 +675,11 @@ class _LivePipWidgetState extends State<LivePipWidget>
                     );
                     setState(() {
                       final factor = event.scrollDelta.dy < 0 ? 1.1 : 1 / 1.1;
-                      _applyScaleAroundCenter(_scale * factor, screenSize);
+                      final currentScale = _displayGeometry(screenSize).scale;
+                      _applyScaleAroundCenter(
+                        currentScale * factor,
+                        screenSize,
+                      );
                     });
                     PipWindowMemory.scale = _scale;
                     PipWindowMemory.position = Offset(_left!, _top!);
@@ -661,12 +699,9 @@ class _LivePipWidgetState extends State<LivePipWidget>
                           ).chain(CurveTween(curve: Curves.easeOut)),
                         ),
                         child: AnimatedContainer(
-                          // 过渡中矩形逐帧由协调器插值给出;捏合/滚轮中尺寸须与
-                          // 位置同帧生效(见 _instantResize)。两者时长归零,
-                          // 仅双击档位切换保留 250ms 尺寸过渡
-                          duration: inTransition || _instantResize
-                              ? Duration.zero
-                              : const Duration(milliseconds: 250),
+                          // 过渡中矩形逐帧由协调器插值给出;捏合/滚轮与窗口尺寸
+                          // 变化帧时长归零,仅双击档位切换保留 250ms 尺寸过渡
+                          duration: layoutAnimDuration,
                           curve: Curves.easeOutCubic,
                           width: rect.width,
                           height: rect.height,
@@ -693,7 +728,29 @@ class _LivePipWidgetState extends State<LivePipWidget>
                                     // 仅视频区域处理小窗移动/缩放，避免与控制按钮竞争手势。
                                     onScaleStart: (_) {
                                       _hideTimer?.cancel();
-                                      _scaleStart = _scale;
+                                      final current = _displayGeometry(
+                                        screenSize,
+                                      );
+                                      _scaleStart = current.scale;
+                                      _left = (_left ?? 0.0)
+                                          .clamp(
+                                            0.0,
+                                            max(
+                                              0.0,
+                                              screenSize.width - current.width,
+                                            ),
+                                          )
+                                          .toDouble();
+                                      _top = (_top ?? 0.0)
+                                          .clamp(
+                                            0.0,
+                                            max(
+                                              0.0,
+                                              screenSize.height -
+                                                  current.height,
+                                            ),
+                                          )
+                                          .toDouble();
                                       _instantResize = true;
                                     },
                                     onScaleUpdate: (details) {
@@ -708,12 +765,21 @@ class _LivePipWidgetState extends State<LivePipWidget>
                                             screenSize,
                                           );
                                         } else {
-                                          _clampPositionInScreen(screenSize);
+                                          final current = _displayGeometry(
+                                            screenSize,
+                                          );
+                                          _clampPositionInScreen(
+                                            screenSize,
+                                            current.width,
+                                            current.height,
+                                          );
                                         }
                                       });
                                       PipWindowMemory.position =
                                           Offset(_left!, _top!);
-                                      PipWindowMemory.scale = _scale;
+                                      if (details.scale != 1.0) {
+                                        PipWindowMemory.scale = _scale;
+                                      }
                                     },
                                     onScaleEnd: (_) {
                                       setState(() => _instantResize = false);

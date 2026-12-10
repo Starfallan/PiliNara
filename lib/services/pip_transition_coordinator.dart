@@ -60,6 +60,28 @@ class PipWindowMemory {
     if (maxScale <= minScale) return minScale;
     return scale.clamp(minScale, maxScale);
   }
+
+  /// 计算小窗在 [screen] 下的实际显示尺寸与钳制后缩放比例（不修改 [scale]）。
+  /// 窗体渲染与手势起点均使用该结果，避免临时窗口尺寸（如关闭系统 PiP 后的
+  /// 退场/首帧、分屏、旋转）反写进意图缩放或会话记忆。
+  static ({double scale, double width, double height}) resolveDisplayGeometry(
+    double intentScale,
+    Size screen, {
+    required bool isVertical,
+  }) {
+    final baseLong = basePipLong(screen);
+    final baseShort = basePipShort(screen);
+    final dispScale = clampScaleContinuous(
+      intentScale,
+      screen,
+      isVertical: isVertical,
+    );
+    return (
+      scale: dispScale,
+      width: (isVertical ? baseShort : baseLong) * dispScale,
+      height: (isVertical ? baseLong : baseShort) * dispScale,
+    );
+  }
 }
 
 /// 应用内小窗过渡动画协调器(视频/直播小窗各持一实例)。
