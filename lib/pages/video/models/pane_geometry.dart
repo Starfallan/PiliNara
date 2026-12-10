@@ -5,11 +5,13 @@ class VideoPaneGeometry {
     required this.width,
     required this.height,
     required this.automaticWidth,
-    required this.minRightWidth,
-    this.minIntroHeight = 120,
+    this.minRightWidth = defaultMinRightWidth,
+    this.minIntroHeight = defaultMinIntroHeight,
   });
 
-  static const minLeftWidth = 500.0;
+  static const minLeftWidth = 400.0;
+  static const defaultMinRightWidth = 280.0;
+  static const defaultMinIntroHeight = 60.0;
   static const aspectRatio = 16 / 9;
 
   final double width;

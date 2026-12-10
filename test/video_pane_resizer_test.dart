@@ -13,7 +13,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('ratio settings validate stored values and restore automatic layout', () async {
+  test('ratio and drag handle settings validate values independently', () async {
     final directory = await Directory('${Directory.current.path}/.dart_tool')
         .createTemp('video-pane-test-');
     Hive.init(directory.path);
@@ -23,11 +23,21 @@ void main() {
     });
     GStorage.setting = await Hive.openBox('setting');
     expect(Pref.videoPaneRatio, isNull);
+    expect(Pref.videoPaneShowDragHandle, isFalse);
     for (final value in [null, '0.6', -1, 0, 1, 2, double.nan, double.infinity]) {
       await GStorage.setting.put(SettingBoxKey.videoPaneRatio, value);
       expect(Pref.videoPaneRatio, isNull);
     }
+    for (final value in [null, 'true', 1, false]) {
+      await GStorage.setting.put(SettingBoxKey.videoPaneShowDragHandle, value);
+      expect(Pref.videoPaneShowDragHandle, isFalse);
+    }
     await Pref.saveVideoPaneRatio(0.6);
+    expect(Pref.videoPaneRatio, 0.6);
+    await Pref.saveVideoPaneShowDragHandle(true);
+    expect(Pref.videoPaneShowDragHandle, isTrue);
+    await Pref.saveVideoPaneShowDragHandle(false);
+    expect(Pref.videoPaneShowDragHandle, isFalse);
     expect(Pref.videoPaneRatio, 0.6);
     await GStorage.setting.put(SettingBoxKey.dynamicDetailRatio, [60.0, 40.0]);
     await Pref.saveVideoPaneRatio(null);
@@ -36,42 +46,89 @@ void main() {
     expect(Pref.dynamicDetailRatio, [60.0, 40.0]);
   });
 
-  test('both panels and introduction remain within bounds', () {
-    for (final width in [850.0, 1024.0, 1536.0, 1920.0]) {
-      for (final height in [390.0, 600.0, 792.0, 1080.0]) {
+  test('both panels and introduction remain within fixed bounds', () {
+    for (final width in [850.0, 1024.0, 1220.0, 1536.0, 1920.0]) {
+      for (final height in [390.0, 600.0, 760.0, 780.0, 1080.0]) {
         final geometry = VideoPaneGeometry(
-          width: width, height: height, automaticWidth: width - 350,
-          minRightWidth: 404,
+          width: width,
+          height: height,
+          automaticWidth: width - 350,
         );
         if (!geometry.canResize) continue;
         for (final ratio in [0.01, 0.3, 0.7, 0.99]) {
           final left = geometry.leftWidth(ratio);
-          expect(left, greaterThanOrEqualTo(500));
-          expect(geometry.width - left, greaterThanOrEqualTo(404 - 0.001));
-          expect(height - left / VideoPaneGeometry.aspectRatio,
-            greaterThanOrEqualTo(120 - 0.001));
+          expect(left, greaterThanOrEqualTo(VideoPaneGeometry.minLeftWidth));
+          expect(
+            geometry.width - left,
+            greaterThanOrEqualTo(VideoPaneGeometry.defaultMinRightWidth - 0.001),
+          );
+          expect(
+            height - left / VideoPaneGeometry.aspectRatio,
+            greaterThanOrEqualTo(
+              VideoPaneGeometry.defaultMinIntroHeight - 0.001,
+            ),
+          );
         }
       }
     }
-    expect(const VideoPaneGeometry(width: 844, height: 390,
-      automaticWidth: 564, minRightWidth: 320).canResize, isFalse);
+    const tablet = VideoPaneGeometry(
+      width: 1220,
+      height: 780,
+      automaticWidth: 1220 * 0.7,
+    );
+    expect(tablet.canResize, isTrue);
+    expect(tablet.leftWidth(null), closeTo(854, 0.01));
+    expect(tablet.minRatio, closeTo(400 / 1220, 0.001));
+    expect(tablet.maxRatio, closeTo(940 / 1220, 0.001));
+    expect(tablet.maxRatio, greaterThan(0.7));
+
+    const desktop = VideoPaneGeometry(
+      width: 1536,
+      height: 760,
+      automaticWidth: 1536 - 425,
+    );
+    expect(desktop.canResize, isTrue);
+    expect(desktop.leftWidth(null), closeTo(1111, 0.01));
+    expect(desktop.maxRatio, greaterThan(0.8));
+
+    expect(
+      const VideoPaneGeometry(
+        width: 1400,
+        height: 280,
+        automaticWidth: 975,
+      ).canResize,
+      isFalse,
+    );
+    expect(
+      const VideoPaneGeometry(
+        width: 680,
+        height: 800,
+        automaticWidth: 400,
+      ).canResize,
+      isFalse,
+    );
   });
 
   late GlobalKey<VideoPaneResizerState> paneKey;
   late StateSetter updateHost;
   late double? stored;
+  late bool storedShowHandle;
   late bool enabled;
   late int saves;
+  late int handleSaves;
   late int errors;
   late int leftTaps;
   late int rightTaps;
   late double leftWidth;
+  late bool rightHighlighted;
   late ScrollController scrollController;
   final contentKey = GlobalKey<_ContentProbeState>();
   late Future<void> Function(double?) save;
+  late Future<void> Function(bool) saveHandle;
 
   Future<void> mount(WidgetTester tester, {
     double? ratio,
+    bool showHandle = false,
     TargetPlatform platform = TargetPlatform.windows,
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -80,12 +137,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     paneKey = GlobalKey<VideoPaneResizerState>();
     stored = ratio;
+    storedShowHandle = showHandle;
     enabled = true;
-    saves = errors = 0;
+    saves = handleSaves = errors = 0;
     leftTaps = rightTaps = 0;
+    rightHighlighted = false;
     scrollController = ScrollController();
     addTearDown(scrollController.dispose);
     save = (ratio) async { saves++; stored = ratio; };
+    saveHandle = (value) async { handleSaves++; storedShowHandle = value; };
     await tester.pumpWidget(MaterialApp(
       theme: ThemeData(platform: platform),
       home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
@@ -94,13 +154,15 @@ void main() {
           key: paneKey,
           enabled: enabled,
           automaticWidth: 975,
-          minRightWidth: 320,
           hasIntro: true,
           readRatio: () => stored,
           saveRatio: (ratio) => save(ratio),
+          readShowDragHandle: () => storedShowHandle,
+          saveShowDragHandle: (value) => saveHandle(value),
           onSaveError: () => errors++,
-          builder: (width, size) {
+          builder: (width, size, highlightRightPane) {
             leftWidth = width;
+            rightHighlighted = highlightRightPane;
             return Row(children: [
               SizedBox(width: width, height: size.height, child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -131,11 +193,16 @@ void main() {
 
   Finder getDivider() => find.byKey(const ValueKey('video-pane-divider'));
   Finder getLine() => find.byKey(const ValueKey('video-pane-line'));
+  Finder getHandle() => find.byKey(const ValueKey('video-pane-handle'));
+  Finder getHandleSwitch() => find.byKey(const ValueKey('video-pane-handle-switch'));
   Color lineColor(WidgetTester tester) => (tester.widget<Container>(
     find.descendant(of: getLine(), matching: find.byType(Container)).first,
   ).decoration as BoxDecoration).color!;
+  Color handleColor(WidgetTester tester) => (tester.widget<Container>(
+    find.descendant(of: getHandle(), matching: find.byType(Container)).first,
+  ).decoration as BoxDecoration).color!;
 
-  testWidgets('divider shares the pane boundary and leaves content interactive', (tester) async {
+  testWidgets('desktop divider shares the pane boundary and leaves content interactive', (tester) async {
     await mount(tester, ratio: 0.55);
     final left = tester.getRect(find.byKey(contentKey));
     final right = tester.getRect(find.byKey(const ValueKey('video-pane-test-right')));
@@ -144,6 +211,7 @@ void main() {
     expect(right.right, 1400);
     expect(tester.getRect(getLine()).left, left.right);
     expect(tester.getRect(getDivider()).left, right.left);
+    expect(rightHighlighted, isFalse);
     await tester.tapAt(Offset(left.right - 1, 25));
     await tester.tapAt(Offset(right.left + 20, 25));
     expect(leftTaps, 1);
@@ -158,21 +226,120 @@ void main() {
   });
 
   for (final platform in TargetPlatform.values) {
-    testWidgets('$platform divider has no tooltip and keeps only mobile handles', (tester) async {
+    final isMobile = platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+    testWidgets('$platform default overlay and dialog switch visibility', (tester) async {
       await mount(tester, platform: platform);
       expect(find.byType(Tooltip), findsNothing);
-      final handle = find.byKey(const ValueKey('video-pane-handle'));
-      if (platform == TargetPlatform.android || platform == TargetPlatform.iOS) {
-        expect(handle, findsOneWidget);
-        final bounds = tester.getRect(handle);
-        final hitBounds = tester.getRect(getDivider());
-        expect(bounds.left, greaterThanOrEqualTo(hitBounds.left));
-        expect(bounds.right, lessThanOrEqualTo(hitBounds.right));
+      if (isMobile) {
+        expect(getLine(), findsNothing);
+        expect(getHandle(), findsNothing);
+        expect(getDivider(), findsNothing);
       } else {
-        expect(handle, findsNothing);
+        expect(getLine(), findsOneWidget);
+        expect(getHandle(), findsNothing);
+        expect(getDivider(), findsOneWidget);
       }
+      unawaited(paneKey.currentState!.showRatioDialog());
+      await tester.pumpAndSettle();
+      expect(find.text('恢复默认'), findsOneWidget);
+      expect(find.text('恢复自动'), findsNothing);
+      expect(getHandleSwitch(), isMobile ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('mobile handle switch previews, cancels, saves and preserves ratio when disabled', (tester) async {
+    await mount(tester, ratio: 0.62, platform: TargetPlatform.android, showHandle: false);
+    expect(getHandle(), findsNothing);
+    expect(getDivider(), findsNothing);
+
+    unawaited(paneKey.currentState!.showRatioDialog());
+    await tester.pumpAndSettle();
+    await tester.tap(getHandleSwitch());
+    await tester.pumpAndSettle();
+    expect(getHandle(), findsOneWidget);
+    expect(handleSaves, 0);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(getHandle(), findsNothing);
+    expect(storedShowHandle, isFalse);
+
+    unawaited(paneKey.currentState!.showRatioDialog());
+    await tester.pumpAndSettle();
+    await tester.tap(getHandleSwitch());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(storedShowHandle, isTrue);
+    expect(handleSaves, 1);
+    expect(getHandle(), findsOneWidget);
+    expect(getLine(), findsNothing);
+
+    unawaited(paneKey.currentState!.showRatioDialog());
+    await tester.pumpAndSettle();
+    await tester.tap(getHandleSwitch());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(storedShowHandle, isFalse);
+    expect(stored, 0.62);
+    expect(leftWidth, closeTo(1400 * 0.62, 0.01));
+    expect(getHandle(), findsNothing);
+    expect(getDivider(), findsNothing);
+  });
+
+  testWidgets('mobile drag handle limits hit area and triggers MD3E feedback', (tester) async {
+    await mount(tester, ratio: 0.6, platform: TargetPlatform.android, showHandle: true);
+    expect(getLine(), findsNothing);
+    expect(getHandle(), findsOneWidget);
+    final left = tester.getRect(find.byKey(contentKey));
+    final hitBounds = tester.getRect(getDivider());
+    final restBounds = tester.getRect(getHandle());
+    final restColor = handleColor(tester);
+    expect(hitBounds.height, 72);
+    expect(hitBounds.width, 28);
+    expect(hitBounds.center.dy, closeTo(400, 0.5));
+    expect(restBounds.width, 3);
+    expect(restBounds.height, 28);
+    expect(restBounds.left, greaterThanOrEqualTo(left.right));
+    expect(rightHighlighted, isFalse);
+
+    // Top and bottom boundary regions must not intercept drags.
+    final before = leftWidth;
+    await tester.dragFrom(Offset(left.right + 4, 120), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(leftWidth, before);
+    expect(saves, 0);
+    await tester.dragFrom(Offset(left.right + 4, 680), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(leftWidth, before);
+    expect(saves, 0);
+
+    // Dragging centered handle highlights right pane and expands pill.
+    final gesture = await tester.startGesture(
+      hitBounds.center,
+      kind: PointerDeviceKind.touch,
+    );
+    await tester.pump();
+    expect(rightHighlighted, isTrue);
+    await gesture.moveBy(const Offset(-40, 0));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(tester.getSize(getHandle()).width, closeTo(5, 0.5));
+    expect(tester.getSize(getHandle()).height, closeTo(44, 2));
+    expect(handleColor(tester), isNot(restColor));
+    await gesture.moveBy(const Offset(-100, 0));
+    await tester.pump();
+    expect(leftWidth, lessThan(before - 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(rightHighlighted, isFalse);
+    expect(tester.getSize(getHandle()).width, closeTo(3, 0.1));
+    expect(tester.getSize(getHandle()).height, closeTo(28, 0.1));
+    expect(handleColor(tester), restColor);
+    expect(saves, 1);
+    expect(stored, isNotNull);
+  });
 
   testWidgets('hover waits 150ms, cancels on crossing and restores after exit', (tester) async {
     await mount(tester);
@@ -200,13 +367,14 @@ void main() {
     await mouse.removePointer();
   });
 
-  testWidgets('pointer press highlights immediately without hover delay', (tester) async {
+  testWidgets('pointer press highlights immediately without hover delay on desktop', (tester) async {
     await mount(tester);
     final normalColor = lineColor(tester);
     final gesture = await tester.startGesture(tester.getCenter(getDivider()));
     await tester.pump();
     expect(tester.getSize(getLine()).width, 2);
     expect(lineColor(tester), isNot(normalColor));
+    expect(rightHighlighted, isFalse);
     await gesture.cancel();
     await tester.pumpAndSettle();
     expect(tester.getSize(getLine()).width, 1);
@@ -301,12 +469,12 @@ void main() {
   });
 
   testWidgets('temporary window bounds do not overwrite preference', (tester) async {
-    await mount(tester, ratio: 0.75);
+    await mount(tester, ratio: 0.78);
     final before = leftWidth;
     tester.view.physicalSize = const Size(1100, 800);
     await tester.pumpAndSettle();
     expect(leftWidth, lessThan(before));
-    expect(stored, 0.75);
+    expect(stored, 0.78);
     tester.view.physicalSize = const Size(1400, 800);
     await tester.pumpAndSettle();
     expect(leftWidth, before);
@@ -316,7 +484,7 @@ void main() {
   testWidgets('insufficient height hides adjustment and restores preference later', (tester) async {
     await mount(tester, ratio: 0.65);
     final before = leftWidth;
-    tester.view.physicalSize = const Size(1400, 390);
+    tester.view.physicalSize = const Size(1400, 280);
     await tester.pumpAndSettle();
     expect(paneKey.currentState!.canAdjust, isFalse);
     expect(getDivider(), findsNothing);
@@ -381,7 +549,7 @@ void main() {
       if (disable) {
         updateHost(() => enabled = false);
       } else {
-        tester.view.physicalSize = const Size(1400, 390);
+        tester.view.physicalSize = const Size(1400, 280);
       }
       await tester.pumpAndSettle();
       expect(getDivider(), findsNothing);
@@ -399,12 +567,12 @@ void main() {
     });
   }
 
-  testWidgets('dialog previews, cancels and restores automatic mode', (tester) async {
+  testWidgets('dialog previews, cancels and restores default ratio', (tester) async {
     await mount(tester, ratio: 0.55);
     final before = leftWidth;
     unawaited(paneKey.currentState!.showRatioDialog());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('恢复自动'));
+    await tester.tap(find.text('恢复默认'));
     await tester.pump();
     expect(leftWidth, isNot(before));
     expect(saves, 0);
@@ -413,7 +581,7 @@ void main() {
     expect(leftWidth, before);
     unawaited(paneKey.currentState!.showRatioDialog());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('恢复自动'));
+    await tester.tap(find.text('恢复默认'));
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     expect(stored, isNull);
@@ -455,7 +623,7 @@ void main() {
     await mount(tester, ratio: 0.55);
     unawaited(paneKey.currentState!.showRatioDialog());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('恢复自动'));
+    await tester.tap(find.text('恢复默认'));
     tester.view.physicalSize = const Size(1200, 800);
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
@@ -474,7 +642,7 @@ void main() {
     };
     unawaited(paneKey.currentState!.showRatioDialog());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('恢复自动'));
+    await tester.tap(find.text('恢复默认'));
     await tester.tap(find.text('完成'));
     await tester.pump();
     await tester.tap(find.text('保存中'));

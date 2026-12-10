@@ -1656,24 +1656,23 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
     final showSeason = _shouldShowSeasonPanel;
-    final tabCount = (videoDetailController.isFileSource || showIntro ? 1 : 0) +
-        (videoDetailController.showReply ? 1 : 0) + (showSeason ? 1 : 0);
-    final textScale = max(1.0, MediaQuery.textScalerOf(context).scale(13) / 13);
     return VideoPaneResizer(
       key: _isPageOwner ? _paneResizerKey : null,
       enabled: _isPageRatioEnabled,
       automaticWidth: width,
-      minRightWidth: max(320, tabCount * 96.0 + 116) * textScale,
       hasIntro: !videoDetailController.isFileSource,
       readRatio: () => Pref.videoPaneRatio,
       saveRatio: Pref.saveVideoPaneRatio,
+      readShowDragHandle: () => Pref.videoPaneShowDragHandle,
+      saveShowDragHandle: Pref.saveVideoPaneShowDragHandle,
       onSaveError: () => SmartDialog.showToast('页面比例保存失败，请重试'),
-      builder: (width, size) => _buildLandscapePanes(
+      builder: (width, size, highlightRightPane) => _buildLandscapePanes(
         isFullScreen: isFullScreen,
         width: width,
         size: size,
         showIntro: showIntro,
         showSeason: showSeason,
+        highlightRightPane: highlightRightPane,
       ),
     );
   }
@@ -1684,6 +1683,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required Size size,
     required bool showIntro,
     required bool showSeason,
+    required bool highlightRightPane,
   }) {
     final videoWidth = isFullScreen ? size.width : width;
     final height = width / Style.aspectRatio16x9;
@@ -1724,8 +1724,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           child: SizedBox(
             width: max(0.0, size.width - width),
             height: size.height,
-            child: MiniScaffold(
-              key: _ownedKey(videoDetailController.childKey),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              color: highlightRightPane
+                  ? colorScheme.surfaceContainerLow
+                  : colorScheme.surfaceContainerLow.withValues(alpha: 0),
+              child: MiniScaffold(
+                key: _ownedKey(videoDetailController.childKey),
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1765,6 +1771,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),

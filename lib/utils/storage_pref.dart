@@ -90,6 +90,16 @@ abstract final class Pref {
       ? _setting.delete(SettingBoxKey.videoPaneRatio)
       : _setting.put(SettingBoxKey.videoPaneRatio, ratio);
 
+  static bool get videoPaneShowDragHandle =>
+      _setting.get(
+        SettingBoxKey.videoPaneShowDragHandle,
+        defaultValue: false,
+      ) ==
+      true;
+
+  static Future<void> saveVideoPaneShowDragHandle(bool value) =>
+      _setting.put(SettingBoxKey.videoPaneShowDragHandle, value);
+
   static Set<int> get blackMids {
     final data = _localCache.get(
       LocalCacheKey.blackMids,
