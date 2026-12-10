@@ -451,12 +451,6 @@ class VideoDetailController extends GetxController
         }
       }
     }
-    // subtitle
-    final subtitles = entry.subtitles;
-    if (subtitles != null && subtitles.isNotEmpty) {
-      this.subtitles.assignAll(subtitles);
-      vttSubtitlesIndex.value = 0;
-    }
     // volume
     volume = entry.volume;
     firstVideo = VideoItem(
