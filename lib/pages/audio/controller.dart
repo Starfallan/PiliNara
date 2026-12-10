@@ -417,6 +417,7 @@ class AudioController extends GetxController
         options: {
           if (Platform.isAndroid) 'ao': Pref.audioOutput,
           ...Pref.initBuffer(),
+          ...VideoUtils.mpvProxyOptions(),
         },
       ),
     );

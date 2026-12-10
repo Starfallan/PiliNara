@@ -263,6 +263,21 @@ abstract final class VideoUtils {
     return (targetVideo.id, targetFormat, targetDecode, targetVideo);
   }
 
+  /// mpv 侧的 `--http-proxy`：让抓流也走「设置代理」里的 host:port。
+  ///
+  /// 此前只有 dart 侧请求（api/danmaku/图片）走系统代理，mpv 直连 CDN；
+  /// 代理是唯一出网路径时（如校园网封 `*.bilivideo.com`）播放会一直转圈。
+  /// 未开启代理、host 为空或端口非法时返回空 map（保持直连）。
+  static Map<String, String> mpvProxyOptions() {
+    if (!Pref.enableSystemProxy) return const {};
+    final host = Pref.systemProxyHost.trim();
+    final port = int.tryParse(Pref.systemProxyPort.trim());
+    if (host.isEmpty || port == null || port <= 0 || port > 65535) {
+      return const {};
+    }
+    return {'http-proxy': 'http://$host:$port'};
+  }
+
   static AudioItem findTargetAudio(
     List<AudioItem> audioList,
     int preferQuality,
