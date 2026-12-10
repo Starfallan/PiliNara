@@ -29,6 +29,14 @@ abstract final class SponsorBlock {
     validateStatus: (status) => true,
   );
 
+  /// 响应为 JSON 数组（List）的接口：显式豁免 http 层非 Map 归一化。
+  static final listOptions = Options(
+    followRedirects: true,
+    headers: options.headers,
+    validateStatus: (status) => true,
+    extra: const {'allowNonMap': true},
+  );
+
   static Error getErrMsg(Response res) {
     String statusMessage = switch (res.statusCode) {
       200 => '意料之外的响应',
@@ -63,7 +71,7 @@ abstract final class SponsorBlock {
         'videoID': bvid,
         'cid': cid,
       },
-      options: options,
+      options: listOptions,
     );
 
     if (res.statusCode == 200) {
@@ -159,7 +167,7 @@ abstract final class SponsorBlock {
             )
             .toList(),
       },
-      options: options,
+      options: listOptions,
     );
 
     if (res.statusCode == 200) {

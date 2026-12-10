@@ -1,7 +1,39 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:http2/http2.dart';
+
+const _retryableMethods = {'GET', 'HEAD', 'OPTIONS'};
+const _maxBackoffMs = 8000;
+
+/// 默认只重试幂等方法；写操作需显式 `extra['retryable'] = true`。
+bool isRetryableRequest(RequestOptions options) =>
+    options.extra['retryable'] == true ||
+    _retryableMethods.contains(options.method.toUpperCase());
+
+/// 只重试「请求可能未到达服务器」的错误类型，4xx/5xx 不重试。
+bool isRetryableError(DioExceptionType type) => switch (type) {
+  DioExceptionType.connectionError ||
+  DioExceptionType.connectionTimeout ||
+  DioExceptionType.sendTimeout ||
+  DioExceptionType.unknown => true,
+  _ => false,
+};
+
+/// 指数退避 `min(base * 2^attempt, 8000ms)`，再叠加 ±20% jitter。
+Duration retryBackoff({
+  required int attempt,
+  required int baseDelayMs,
+  Random? random,
+}) {
+  final exponential = attempt >= 16
+      ? _maxBackoffMs
+      : baseDelayMs * (1 << attempt);
+  final cappedMs = exponential > _maxBackoffMs ? _maxBackoffMs : exponential;
+  final jitter = 0.8 + (random ?? Random()).nextDouble() * 0.4;
+  return Duration(milliseconds: (cappedMs * jitter).round());
+}
 
 class RetryInterceptor extends Interceptor {
   final Dio _client;
@@ -12,11 +44,11 @@ class RetryInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.requestOptions.responseType == ResponseType.stream) {
+    final options = err.requestOptions;
+    if (options.responseType == ResponseType.stream) {
       return handler.next(err);
     }
     if (err.response != null) {
-      final options = err.requestOptions;
       if (options.followRedirects && options.maxRedirects > 0) {
         final status = err.response!.statusCode;
         if (status != null && 300 <= status && status < 400) {
@@ -50,33 +82,27 @@ class RetryInterceptor extends Interceptor {
         }
       }
       return handler.next(err);
-    } else {
-      switch (err.type) {
-        case DioExceptionType.connectionError:
-        case DioExceptionType.connectionTimeout:
-        case DioExceptionType.sendTimeout:
-        case DioExceptionType.unknown:
-          if ((err.requestOptions.extra['_rt'] ??= 0) < _count &&
-              err.error
-                  is! TransportConnectionException // 网络中断, 此时请求可能已经被服务器所接收
-                  ) {
-            Timer(
-              Duration(
-                milliseconds: ++err.requestOptions.extra['_rt'] * _delay,
-              ),
-              () => _client
-                  .fetch(err.requestOptions)
-                  .then(handler.resolve)
-                  .onError<DioException>((error, _) => handler.reject(error)),
-            );
-          } else {
-            handler.next(err);
-          }
-          return;
-        default:
-          return handler.next(err);
-      }
     }
+
+    if (!isRetryableRequest(options) || !isRetryableError(err.type)) {
+      return handler.next(err);
+    }
+    if (err.error is TransportConnectionException) {
+      // 网络中断, 此时请求可能已经被服务器所接收
+      return handler.next(err);
+    }
+    final retried = (options.extra['_rt'] as int?) ?? 0;
+    if (retried >= _count) {
+      return handler.next(err);
+    }
+    options.extra['_rt'] = retried + 1;
+    Timer(
+      retryBackoff(attempt: retried, baseDelayMs: _delay),
+      () => _client
+          .fetch(options)
+          .then(handler.resolve)
+          .onError<DioException>((error, _) => handler.reject(error)),
+    );
   }
 
   RetryInterceptor copyWith({Dio? client, int? count, int? delay}) =>
