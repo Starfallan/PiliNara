@@ -1,4 +1,5 @@
 // mpv --hwdec=help
+import 'dart:ffi' show Abi;
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -32,6 +33,8 @@ enum HwDecType {
   cudaCopy('cuda-copy', 'CUDA (NVIDIA独占) (过时) (非直通)'),
   crystalhd('crystalhd', 'CrystalHD (全平台) (过时)'),
   rkmpp('rkmpp', 'Rockchip MPP (仅部分Rockchip芯片)'),
+  v4l2m2m('v4l2m2m', 'V4L2 M2M (ARM Linux，零拷贝)'),
+  v4l2m2mCopy('v4l2m2m-copy', 'V4L2 M2M (ARM Linux) (非直通)'),
   amf('amf', 'AMF (AMD独占)'),
   amfCopy('amf-copy', 'AMF (AMD独占) (非直通)'),
   qsv('qsv', 'Quick Sync Video (Intel独占)'),
@@ -42,9 +45,19 @@ enum HwDecType {
   final String desc;
   const HwDecType(this.hwdec, this.desc);
 
+  /// 各平台默认 --hwdec。
+  ///
+  /// ARM64 Linux 平板（Legion Y700 Gen4 / SM8750 / Debian 13 / libmpv 0.40）
+  /// 实测：`auto` 与 `auto-safe` 的候选集不含 m2m 系 ⇒ 实际纯软解
+  /// （1080p60 H.264 单核 70%）。显式 `v4l2m2m-copy` 后同一片源降到 14.7%、
+  /// 4K60 HEVC 161.9%→17.2% 且丢帧 1→0；10-bit HEVC 与 AV1 因驱动 EINVAL /
+  /// ffmpeg 无 av1_v4l2m2m 干净回落软解。零拷贝 `v4l2m2m` 在发行版 libmpv
+  /// 里通常未编，故默认用 `-copy` 变体。
   static final String kHwdec = Platform.isAndroid
       ? kDebugMode
             ? autoSafe.hwdec
             : [mediacodec.hwdec, autoSafe.hwdec].join(',')
+      : Platform.isLinux && Abi.current() == Abi.linuxArm64
+      ? [v4l2m2mCopy.hwdec, autoSafe.hwdec].join(',')
       : auto.hwdec;
 }
