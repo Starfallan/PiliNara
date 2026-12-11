@@ -53,7 +53,9 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
 
   Future<void> _onChanged([bool? val]) async {
     val ??= !ctr.dynamicColor.value;
-    if (val && !await MyApp.initPlatformState()) {
+    // 关→开重新拉 palette：initPlatformState 有「已取到就早退」的守卫，
+    // 不先清缓存会永远用启动时那份。
+    if (val && !await MyApp.refreshDynamicPalette()) {
       SmartDialog.showToast('设备可能不支持动态取色');
       if (kReleaseMode) {
         return;

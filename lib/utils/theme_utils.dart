@@ -29,8 +29,9 @@ abstract final class ThemeUtils {
   static ThemeData getThemeData({
     required ColorScheme colorScheme,
     required bool isDynamic,
-    bool isDark = false,
   }) {
+    // 亮/暗只看 colorScheme 自身，不再信调用方传参（防把亮色主题当暗色派生）。
+    final isDark = colorScheme.brightness == .dark;
     final fontWeight = Pref.appFontWeight;
     final fontFamily = Pref.appFont;
 
@@ -188,37 +189,43 @@ abstract final class ThemeUtils {
       ),
     );
     if (isDark && Pref.isPureBlackTheme) {
-      return darkenTheme(theme);
+      return pureBlackFrom(theme);
     }
     return theme;
   }
 
-  static ThemeData darkenTheme(ThemeData theme) {
-    final colorScheme = theme.colorScheme;
-    final color = colorScheme.surfaceContainerHighest.darken(0.7);
-    return theme.copyWith(
+  /// 纯黑（OLED）派生：surface 系压到 `#000`，但容器系/outline 仍从当前
+  /// `colorScheme`（即当前 seed）按比例压暗，并补齐 `darkenTheme` 时代漏掉的
+  /// M3 token（surfaceContainerLow/Lowest、surfaceDim/Bright、outline*、
+  /// onSurfaceVariant），使纯黑主题保留主题色层次、同一屏不再「纯黑 + 近黑」混排。
+  static ThemeData pureBlackFrom(ThemeData base) {
+    final colorScheme = base.colorScheme;
+    final containerLowest = colorScheme.surfaceContainerLowest.darken(0.8);
+    final containerLow = colorScheme.surfaceContainerLow.darken(0.7);
+    final container = colorScheme.surfaceContainer.darken(0.6);
+    final containerHigh = colorScheme.surfaceContainerHigh.darken(0.5);
+    final containerHighest = colorScheme.surfaceContainerHighest.darken(0.4);
+    return base.copyWith(
       canvasColor: Colors.black,
       scaffoldBackgroundColor: Colors.black,
-      appBarTheme: theme.appBarTheme.copyWith(
+      appBarTheme: base.appBarTheme.copyWith(
         backgroundColor: Colors.black,
       ),
-      cardTheme: theme.cardTheme.copyWith(
-        color: colorScheme.surfaceContainer.darken(0.75),
+      cardTheme: base.cardTheme.copyWith(color: container),
+      dialogTheme: base.dialogTheme.copyWith(backgroundColor: container),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(
+        backgroundColor: container,
       ),
-      dialogTheme: theme.dialogTheme.copyWith(backgroundColor: color),
-      bottomSheetTheme: theme.bottomSheetTheme.copyWith(
-        backgroundColor: color,
+      bottomNavigationBarTheme: base.bottomNavigationBarTheme.copyWith(
+        backgroundColor: container,
       ),
-      bottomNavigationBarTheme: theme.bottomNavigationBarTheme.copyWith(
-        backgroundColor: color,
+      navigationBarTheme: base.navigationBarTheme.copyWith(
+        backgroundColor: container,
       ),
-      navigationBarTheme: theme.navigationBarTheme.copyWith(
-        backgroundColor: color,
-      ),
-      navigationRailTheme: theme.navigationRailTheme.copyWith(
+      navigationRailTheme: base.navigationRailTheme.copyWith(
         backgroundColor: Colors.black,
       ),
-      popupMenuTheme: theme.popupMenuTheme.copyWith(color: color),
+      popupMenuTheme: base.popupMenuTheme.copyWith(color: container),
       colorScheme: colorScheme.copyWith(
         primary: colorScheme.primary.darken(0.1),
         onPrimary: colorScheme.onPrimary.darken(0.1),
@@ -231,15 +238,20 @@ abstract final class ThemeUtils {
         onSecondaryContainer: colorScheme.onSecondaryContainer.darken(0.05),
         error: colorScheme.error.darken(0.05),
         surface: Colors.black,
+        surfaceDim: Colors.black,
+        surfaceBright: colorScheme.surfaceBright.darken(0.3),
+        surfaceContainerLowest: containerLowest,
+        surfaceContainerLow: containerLow,
+        surfaceContainer: container,
+        surfaceContainerHigh: containerHigh,
+        surfaceContainerHighest: containerHighest,
         onSurface: colorScheme.onSurface.darken(0.15),
+        onSurfaceVariant: colorScheme.onSurfaceVariant.darken(0.1),
+        outline: colorScheme.outline.darken(0.2),
+        outlineVariant: colorScheme.outlineVariant.darken(0.3),
         surfaceTint: colorScheme.surfaceTint.darken(),
         inverseSurface: colorScheme.inverseSurface.darken(),
         onInverseSurface: colorScheme.onInverseSurface.darken(),
-        surfaceContainer: colorScheme.surfaceContainer.darken(),
-        surfaceContainerHigh: colorScheme.surfaceContainerHigh.darken(),
-        surfaceContainerHighest: colorScheme.surfaceContainerHighest.darken(
-          0.4,
-        ),
       ),
     );
   }

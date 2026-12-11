@@ -281,17 +281,15 @@ class MyApp extends StatelessWidget {
       darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
     }
 
-    return (
-      ThemeUtils.lightTheme = ThemeUtils.getThemeData(
-        colorScheme: lightScheme,
-        isDynamic: dynamicColor,
-      ),
-      ThemeUtils.darkTheme = ThemeUtils.getThemeData(
-        isDark: true,
-        colorScheme: darkScheme,
-        isDynamic: dynamicColor,
-      ),
+    ThemeUtils.lightTheme = ThemeUtils.getThemeData(
+      colorScheme: lightScheme,
+      isDynamic: dynamicColor,
     );
+    ThemeUtils.darkTheme = ThemeUtils.getThemeData(
+      colorScheme: darkScheme,
+      isDynamic: dynamicColor,
+    );
+    return (ThemeUtils.lightTheme, ThemeUtils.darkTheme);
   }
 
   @override
@@ -383,6 +381,16 @@ class MyApp extends StatelessWidget {
       onBack: onAppBack,
       child: child,
     );
+  }
+
+  /// 重新拉取动态取色（壁纸/系统 palettes 变化后调用），并清掉启动时缓存。
+  ///
+  /// `initPlatformState` 有「已取到就提前返回」的守卫，动态取色关→开时若不先清
+  /// 缓存，永远拿到旧 palette。
+  static Future<bool> refreshDynamicPalette() {
+    _light = null;
+    _dark = null;
+    return initPlatformState();
   }
 
   /// from [DynamicColorBuilderState.initPlatformState]
