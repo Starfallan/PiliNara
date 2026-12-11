@@ -1,3 +1,4 @@
+import 'dart:ffi' show Abi;
 import 'dart:io' show Platform;
 
 import 'package:collection/collection.dart';
@@ -13,7 +14,7 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -145,6 +146,50 @@ abstract final class Update {
     }
   }
 
+  /// 当前运行架构在 release 资产名中的常见写法。
+  /// 参照 .github/workflows 的产物命名：linux 用 arm64/amd64，windows 用 x64。
+  static const List<String> _arm64Keywords = ['arm64', 'aarch64'];
+  static const List<String> _x64Keywords = ['x64', 'amd64', 'x86_64'];
+
+  static List<String> _currentArchKeywords() => switch (Abi.current()) {
+    Abi.androidArm64 ||
+    Abi.iosArm64 ||
+    Abi.linuxArm64 ||
+    Abi.macosArm64 ||
+    Abi.windowsArm64 => _arm64Keywords,
+    Abi.androidX64 ||
+    Abi.iosX64 ||
+    Abi.linuxX64 ||
+    Abi.macosX64 ||
+    Abi.windowsX64 => _x64Keywords,
+    // 其余架构（arm/ia32/riscv）暂无对应资产，只按 OS 匹配
+    _ => const [],
+  };
+
+  /// 按「OS + 架构」挑选资产下载地址。
+  /// ① 名字同时含 OS 关键词与本机架构关键词且满足 [ext]；
+  /// ② 回退到只满足 OS + [ext]（兼容无架构名/异架构的包）；
+  /// ③ 都没有返回 null，由调用方兜底到 releases 页。
+  @visibleForTesting
+  static String? findAssetUrl(
+    List<dynamic> assets, {
+    required String osKeyword,
+    required List<String> archKeywords,
+    String? ext,
+  }) {
+    String? osOnly;
+    for (final Map<String, dynamic> i in assets) {
+      final String name = i['name'];
+      if (!name.contains(osKeyword)) continue;
+      if (ext != null && ext.isNotEmpty && !name.endsWith(ext)) continue;
+      if (archKeywords.any(name.contains)) {
+        return i['browser_download_url'];
+      }
+      osOnly ??= i['browser_download_url'];
+    }
+    return osOnly;
+  }
+
   // 下载适用于当前系统的安装包
   static Future<void> onDownload(Map data, {String? ext, String? url}) async {
     SmartDialog.dismiss();
@@ -153,15 +198,18 @@ abstract final class Update {
       return;
     }
     try {
-      void download(String plat) {
+      // [archKeywords] 为空时退化为只按 OS 匹配
+      void download(String plat, {List<String> archKeywords = const []}) {
         if (data['assets'].isNotEmpty) {
-          for (Map<String, dynamic> i in data['assets']) {
-            final String name = i['name'];
-            if (name.contains(plat) &&
-                (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
-              PageUtils.launchURL(i['browser_download_url']);
-              return;
-            }
+          final String? url = findAssetUrl(
+            data['assets'],
+            osKeyword: plat,
+            archKeywords: archKeywords,
+            ext: ext,
+          );
+          if (url != null) {
+            PageUtils.launchURL(url);
+            return;
           }
           throw UnsupportedError('platform not found: $plat');
         }
@@ -173,7 +221,10 @@ abstract final class Update {
         // [arm64-v8a]
         download(androidInfo.supportedAbis.first);
       } else {
-        download(Platform.operatingSystem);
+        download(
+          Platform.operatingSystem,
+          archKeywords: _currentArchKeywords(),
+        );
       }
     } catch (e) {
       if (kDebugMode) debugPrint('download error: $e');
