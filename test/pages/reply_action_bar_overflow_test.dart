@@ -59,7 +59,8 @@ void main() {
 
   Widget host(double width, {required bool withCardLabels}) => MaterialApp(
         home: Scaffold(
-          body: Center(
+          body: Align(
+            alignment: Alignment.topLeft,
             child: SizedBox(
               width: width,
               height: 32,
@@ -89,6 +90,11 @@ void main() {
     double width, {
     required bool withCardLabels,
   }) async {
+    // 把测试表面钉到目标宽度，使全局坐标 == 屏内坐标（默认 800x600 表面会让
+    // Center 居中后的全局 right 超出目标宽度，造成假阳性）。
+    tester.view.physicalSize = Size(width, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(host(width, withCardLabels: withCardLabels));
     await tester.pump();
     final scene = withCardLabels ? '含 cardLabels' : '不含 cardLabels';
