@@ -307,30 +307,71 @@ Widget _replyTranslateButton({
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(Icons.translate, size: 16, color: color),
-          Text(label, style: textStyle.copyWith(color: color)),
+          Flexible(
+            child: Text(
+              label,
+              style: textStyle.copyWith(color: color),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ],
       ),
     ),
   );
 }
 
-Widget _replyActionBarLayout({
-  required List<Widget> leftButtons,
-  Widget? rightButton,
-  required bool noPad,
-}) {
-  return Row(
-    spacing: 2,
-    children: [
-      if (!noPad) const SizedBox(width: 36),
-      ...leftButtons,
-      if (rightButton != null) ...[
-        const Spacer(),
-        rightButton,
+/// 楼中楼操作行：左侧 回复/翻译|cardLabels/查看对话 + 右侧 ZanButtonGrpc。
+///
+/// 上游为裸 `Row + ...leftButtons + Spacer + rightButton`（上游缺陷 #17）：左段
+/// 均不收缩，服务端 cardLabels（如「UP主觉得很赞」）较长时 Spacer 剩余空间为负，
+/// 右端点赞/点踩被顶出屏幕裁切。这里把 cardLabels 文本包 `Flexible` + 单行
+/// ellipsis —— cardLabels 是左段唯一语义上可截断的块，截断后右侧按钮恒在
+/// 可视区内；无 cardLabels 时布局与旧行为一致（Spacer 弹性不变）。
+/// 抽成公开 widget 以便 `test/pages/reply_action_bar_overflow_test.dart` 直接
+/// pump 生产布局做几何断言（真实 ReplyItemGrpc 依赖 gRPC 模型/存储，测试不可达）。
+class ReplyActionBar extends StatelessWidget {
+  const ReplyActionBar({
+    super.key,
+    required this.leftButtons,
+    required this.cardLabels,
+    required this.cardLabelsStyle,
+    this.rightButton,
+    this.noPad = false,
+  });
+
+  /// 回复 / 翻译按钮 / 查看对话 等不参与截断的左侧按钮。
+  final List<Widget> leftButtons;
+
+  /// 服务端 `replyControl.cardLabels` 的 textContent；dialogBtn 非空时调用方
+  /// 只传 first（保持 cdd9289e6 的语义）。
+  final List<String> cardLabels;
+  final TextStyle cardLabelsStyle;
+  final Widget? rightButton;
+  final bool noPad;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      spacing: 2,
+      children: [
+        if (!noPad) const SizedBox(width: 36),
+        ...leftButtons,
+        if (cardLabels.isNotEmpty)
+          Flexible(
+            child: Text(
+              cardLabels.join('  '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              softWrap: false,
+              style: cardLabelsStyle,
+            ),
+          ),
+        if (rightButton != null) ...[const Spacer(), rightButton!],
+        const SizedBox(width: 5),
       ],
-      const SizedBox(width: 5),
-    ],
-  );
+    );
+  }
 }
 
 Widget _replySubReplyListLayout({
@@ -492,8 +533,10 @@ class ReplyItemGrpc extends StatelessWidget {
             color: colorScheme.error,
           ),
         ),
-        actions: _replyActionBarLayout(
+        actions: ReplyActionBar(
           noPad: true,
+          cardLabels: const [],
+          cardLabelsStyle: _getActionStyle(colorScheme),
           leftButtons: [
             _replyTextButton(
               label: collapsed == 0 ? '折叠' : '展开 $collapsed 条评论',
@@ -811,7 +854,7 @@ class ReplyItemGrpc extends StatelessWidget {
       );
     }
 
-    return _replyActionBarLayout(
+    return ReplyActionBar(
       noPad: noPad,
       leftButtons: [
         if (onReply != null)
@@ -830,21 +873,26 @@ class ReplyItemGrpc extends StatelessWidget {
           ),
         if (replyControl.translationSwitch ==
             .TRANSLATION_SWITCH_SHOW_TRANSLATION)
-          _buildTranslateBtn(
-            context,
-            colorScheme,
-            replyControl,
-            textStyle,
-          )
-        else if (replyControl.cardLabels.isNotEmpty)
-          Text(
-            dialogBtn != null
-                ? replyControl.cardLabels.first.textContent
-                : replyControl.cardLabels.map((e) => e.textContent).join('  '),
-            style: textStyle.copyWith(color: colorScheme.secondary),
+          Flexible(
+            child: _buildTranslateBtn(
+              context,
+              colorScheme,
+              replyControl,
+              textStyle,
+            ),
           ),
         ?dialogBtn,
       ],
+      cardLabels: replyControl.translationSwitch ==
+                  .TRANSLATION_SWITCH_SHOW_TRANSLATION ||
+              replyControl.cardLabels.isEmpty
+          ? const []
+          : dialogBtn != null
+              ? [replyControl.cardLabels.first.textContent]
+              : replyControl.cardLabels
+                  .map((e) => e.textContent)
+                  .toList(growable: false),
+      cardLabelsStyle: textStyle.copyWith(color: colorScheme.secondary),
       rightButton: ZanButtonGrpc(replyItem: replyItem),
     );
   }
