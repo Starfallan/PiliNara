@@ -287,6 +287,7 @@ flutter:
     - assets/danmaku_merge/pinyin_dict.txt
     - assets/danmaku_merge/NOTICE.pakku
     - assets/cdn_nodes.json
+    - assets/sponsor_block_servers.json
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware
 
