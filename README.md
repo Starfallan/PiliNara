@@ -341,6 +341,15 @@ paru -S pilinara-bin
 yay -S pilinara-bin
 ```
 
+### 第三方社区衍生版本
+
+主仓库目前不提供以下平台的官方构建与维护，有需求的用户可参考由社区独立维护的衍生仓库：
+
+- **HarmonyOS（鸿蒙）**：[dev4harmony/PiliNara](https://github.com/dev4harmony/PiliNara)（由 [@dev4harmony](https://github.com/dev4harmony) 独立维护的鸿蒙适配版本）
+- **Linux ARM64**：[Pili++](https://github.com/xiaquwan1001/PiliPlusPlus)（由 [@xiaquwan1001](https://github.com/xiaquwan1001) 独立维护的衍生分支，面向 Linux ARM64 桌面/平板环境）
+
+> **免责声明**：上述链接指向的项目均由第三方独立开发、构建与维护，与本仓库无官方关联或背书关系。本仓库未对其代码及发行产物进行审查，不对相关版本的安全性、稳定性、可用性及后续维护承担任何责任，也不提供技术支持。请自行评估使用风险，使用过程中遇到的任何问题请直接前往对应仓库反馈。
+
 <br/>
 
 ## 声明
