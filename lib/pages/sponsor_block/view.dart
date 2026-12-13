@@ -8,9 +8,11 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
+import 'package:PiliPlus/pages/sponsor_block/widgets/server_select_dialog.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -31,7 +33,7 @@ class SponsorBlockPage extends StatefulWidget {
 }
 
 class _SponsorBlockPageState extends State<SponsorBlockPage> {
-  final _url = 'https://github.com/hanydd/BilibiliSponsorBlock';
+  final _url = 'https://github.com/BilibiliSponsorBlock';
   final _textController = TextEditingController();
   double _blockLimit = Pref.blockLimit;
   final _blockSettings = Pref.blockSettings;
@@ -51,6 +53,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     super.initState();
     _checkServerStatus();
     _getUserInfo();
+    SponsorBlockServerStore.load().then((_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
   }
 
   @override
@@ -349,61 +356,44 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
     TextStyle subTitleStyle,
   ) => Builder(
     builder: (context) {
+      final serverInfo = SponsorBlockServerStore.findByUrl(_blockServer);
+      final subtitleText = serverInfo == null
+          ? _blockServer
+          : '${serverInfo.title}（${serverInfo.metaSummary}）\n$_blockServer';
       return ListTile(
         dense: true,
-        onTap: () {
-          _textController.text = _blockServer;
-          showDialog(
+        onTap: () async {
+          final result = await showDialog<SponsorBlockServerResult>(
             context: context,
-            builder: (_) => AlertDialog(
-              title: Text('服务器地址', style: titleStyle),
-              content: TextFormField(
-                keyboardType: TextInputType.url,
-                controller: _textController,
-                autofocus: true,
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Get.back();
-                    _blockServer = HttpString.sponsorBlockBaseUrl;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
-                    AccountManager.blockServer = _blockServer;
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('重置'),
-                ),
-                TextButton(
-                  onPressed: Get.back,
-                  child: Text(
-                    '取消',
-                    style: TextStyle(
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () {
-                    Get.back();
-                    _blockServer = _textController.text;
-                    setting.put(SettingBoxKey.blockServer, _blockServer);
-                    AccountManager.blockServer = _blockServer;
-                    _checkServerStatus();
-                    _getUserInfo();
-                    (context as Element).markNeedsBuild();
-                  },
-                  child: const Text('确定'),
-                ),
-              ],
-            ),
+            builder: (_) =>
+                SponsorBlockServerDialog(currentServer: _blockServer),
           );
+          if (result == null || !context.mounted) {
+            return;
+          }
+          switch (result) {
+            case SponsorBlockServerReset():
+              _blockServer = HttpString.sponsorBlockBaseUrl;
+              await setting.delete(SettingBoxKey.blockServer);
+            case SponsorBlockServerSelected(:final url):
+              _blockServer = url;
+              await setting.put(SettingBoxKey.blockServer, _blockServer);
+          }
+          AccountManager.blockServer = _blockServer;
+          _serverStatus.value = null;
+          _userInfo.value = LoadingState.loading();
+          _checkServerStatus();
+          _getUserInfo();
+          if (context.mounted) {
+            (context as Element).markNeedsBuild();
+          }
         },
         title: Text(
           '服务器地址',
           style: titleStyle,
         ),
         subtitle: Text(
-          _blockServer,
+          subtitleText,
           style: subTitleStyle,
         ),
       );

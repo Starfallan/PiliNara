@@ -44,6 +44,7 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/utils/sponsor_block_server_store.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -636,10 +637,23 @@ abstract final class Pref {
     defaultValue: false,
   );
 
-  static String get blockServer => _setting.get(
-    SettingBoxKey.blockServer,
-    defaultValue: HttpString.sponsorBlockBaseUrl,
-  );
+  static String get blockServer {
+    final raw = _setting.get(SettingBoxKey.blockServer);
+    if (raw is! String || raw.trim().isEmpty) {
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    final normalized = SponsorBlockServerStore.normalizeUrl(raw);
+    if (normalized == null ||
+        SponsorBlockServerStore.isLegacyDefaultServer(normalized)) {
+      // 原 bsbsb.top 已停服，清理旧默认值使其跟随当前默认主站
+      _setting.delete(SettingBoxKey.blockServer);
+      return HttpString.sponsorBlockBaseUrl;
+    }
+    if (normalized != raw) {
+      _setting.put(SettingBoxKey.blockServer, normalized);
+    }
+    return normalized;
+  }
 
   static bool get blockTrack =>
       _setting.get(SettingBoxKey.blockTrack, defaultValue: !kDebugMode);

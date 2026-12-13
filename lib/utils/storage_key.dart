@@ -383,7 +383,9 @@ abstract final class LocalCacheKey {
       remarkMids = 'remarkMids',
       cdnNodeList = 'cdnNodeList',
       cdnNodeListTime = 'cdnNodeListTime',
-      cdnNodeRegion = 'cdnNodeRegion';
+      cdnNodeRegion = 'cdnNodeRegion',
+      sponsorBlockServerList = 'sponsorBlockServerList',
+      sponsorBlockServerListTime = 'sponsorBlockServerListTime';
 }
 
 abstract final class VideoBoxKey {

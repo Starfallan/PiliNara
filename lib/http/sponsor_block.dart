@@ -9,6 +9,7 @@ import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:dio/dio.dart';
@@ -17,7 +18,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 /// https://github.com/hanydd/BilibiliSponsorBlock/wiki/API
 abstract final class SponsorBlock {
   static String get blockServer => Pref.blockServer;
-  static final options = Options(
+  static Options get options => Options(
     followRedirects: true,
     // https://github.com/hanydd/BilibiliSponsorBlock/wiki/API#1-%E5%85%AC%E7%94%A8%E5%8F%82%E6%95%B0
     headers: kDebugMode
@@ -27,6 +28,9 @@ abstract final class SponsorBlock {
             'x-ext-version': BuildConfig.versionName,
           },
     validateStatus: (status) => true,
+    // 显式指定 NoAccount，避免自定义/镜像空降服务器时附带 B 站 Cookie；
+    // 每次返回新 extra Map，防止 RetryInterceptor 写入 _rt 时共享或修改常量 Map。
+    extra: {'account': const NoAccount()},
   );
 
   static Error getErrMsg(Response res) {
@@ -103,16 +107,28 @@ abstract final class SponsorBlock {
   }
 
   static Future<LoadingState<void>> uptimeStatus() async {
-    final res = await Request().get(
-      _api(SponsorBlockApi.uptimeStatus),
+    final readyRes = await Request().get(
+      _api(SponsorBlockApi.ready),
       options: options,
     );
-    if (res.statusCode == 200 &&
-        res.data is String &&
-        Utils.isStringNumeric(res.data)) {
+    final readyCode = readyRes.statusCode;
+    if (readyCode != null && readyCode >= 200 && readyCode < 300) {
       return const Success(null);
     }
-    return getErrMsg(res);
+    if (readyCode == 404) {
+      final res = await Request().get(
+        _api(SponsorBlockApi.uptimeStatus),
+        options: options,
+      );
+      if (res.statusCode == 200 &&
+          (res.data is num ||
+              (res.data is String &&
+                  Utils.isStringNumeric((res.data as String).trim())))) {
+        return const Success(null);
+      }
+      return getErrMsg(res);
+    }
+    return getErrMsg(readyRes);
   }
 
   static Future<LoadingState<UserInfo>> userInfo(
