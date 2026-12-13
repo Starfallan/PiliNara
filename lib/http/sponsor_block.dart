@@ -6,7 +6,6 @@ import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block_api.dart';
 import 'package:PiliPlus/models/common/sponsor_block/post_segment_model.dart';
-import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models_new/sponsor_block/segment_item.dart';
 import 'package:PiliPlus/models_new/sponsor_block/user_info.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
@@ -81,7 +80,7 @@ abstract final class SponsorBlock {
   static Future<LoadingState<void>> voteOnSponsorTime({
     required String uuid,
     int? type,
-    SegmentType? category,
+    String? category,
   }) async {
     assert((type == null) != (category == null));
     final res = await Request().post(
@@ -89,7 +88,7 @@ abstract final class SponsorBlock {
       queryParameters: {
         'UUID': uuid,
         'type': ?type,
-        'category': ?category?.name,
+        'category': ?category,
         'userID': Pref.blockUserID,
       },
       options: options,
@@ -169,7 +168,7 @@ abstract final class SponsorBlock {
             .map(
               (item) => {
                 'segment': [item.segment.first, item.segment.second],
-                'category': item.category.name,
+                'category': item.wireCategory,
                 'actionType': item.actionType.name,
               },
             )

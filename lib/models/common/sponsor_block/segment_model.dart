@@ -8,20 +8,33 @@ class SegmentModel implements Comparable<SegmentModel> {
   SegmentModel({
     required this.uuid,
     required this.segmentType,
+    this.subCategory,
     required this.segment,
     required this.skipType,
   });
   final String uuid;
   final SegmentType segmentType;
+  final SegmentSubCategory? subCategory;
   final (int, int) segment;
   final SkipType skipType;
   bool hasSkipped = false;
+
+  String get displayTitle => subCategory?.title ?? segmentType.title;
+  String get shortTitle => subCategory?.shortTitle ?? segmentType.shortTitle;
 
   factory SegmentModel.fromItemModel(
     SegmentItemModel model,
     BlockConfigMixin? config,
   ) {
-    final segmentType = SegmentType.values.byName(model.category);
+    final resolved = SegmentType.resolveCategory(model.category);
+    if (resolved == null) {
+      throw ArgumentError.value(
+        model.category,
+        'category',
+        'Unknown SponsorBlock category',
+      );
+    }
+    final segmentType = resolved.type;
     final segment = (model.segment[0], model.segment[1]);
     SkipType skipType;
     if (config != null) {
@@ -38,6 +51,7 @@ class SegmentModel implements Comparable<SegmentModel> {
     return SegmentModel(
       uuid: model.uuid,
       segmentType: segmentType,
+      subCategory: resolved.sub,
       segment: segment,
       skipType: skipType,
     );

@@ -617,14 +617,17 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
                         (btnContext as Element).markNeedsBuild();
                       }
                     },
-                    itemBuilder: (context) => SkipType.values
-                        .map(
-                          (item) => PopupMenuItem<SkipType>(
-                            value: item,
-                            child: Text(item.label),
-                          ),
-                        )
-                        .toList(),
+                    itemBuilder: (context) =>
+                        (item.first.isFullVideoOnly
+                                ? const [SkipType.showOnly, SkipType.disable]
+                                : SkipType.values)
+                            .map(
+                              (item) => PopupMenuItem<SkipType>(
+                                value: item,
+                                child: Text(item.label),
+                              ),
+                            )
+                            .toList(),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Text.rich(

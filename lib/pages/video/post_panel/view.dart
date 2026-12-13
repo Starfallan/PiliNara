@@ -411,33 +411,37 @@ class _PostPanelState extends State<PostPanel>
                       title: '分类',
                       value: () => item.category,
                       onSelected: (e) {
-                        bool flag = false;
-                        if (item.category == SegmentType.exclusive_access ||
-                            item.category == SegmentType.poi_highlight) {
-                          flag = true;
-                        }
+                        bool flag =
+                            item.category.isFullVideoOnly ||
+                            item.category == SegmentType.poi_highlight ||
+                            item.category.isGroup ||
+                            e.isGroup ||
+                            e.isFullVideoOnly;
                         item.category = e;
+                        if (e.isGroup) {
+                          if (item.subCategory?.group != e) {
+                            item.subCategory = e.subCategories.first;
+                          }
+                        } else {
+                          item.subCategory = null;
+                        }
                         List<ActionType> constraintList = e.toActionType;
                         if (!constraintList.contains(item.actionType)) {
                           item.actionType = constraintList.first;
                           flag = true;
                         }
-                        switch (e) {
-                          case SegmentType.poi_highlight:
-                            PostPanel.updateSegment(
-                              isFirst: false,
-                              item: item,
-                              value: item.segment.first,
-                            );
-                            break;
-                          case SegmentType.exclusive_access:
-                            PostPanel.updateSegment(
-                              isFirst: true,
-                              item: item,
-                              value: 0,
-                            );
-                            break;
-                          default:
+                        if (e == SegmentType.poi_highlight) {
+                          PostPanel.updateSegment(
+                            isFirst: false,
+                            item: item,
+                            value: item.segment.first,
+                          );
+                        } else if (e.isFullVideoOnly) {
+                          PostPanel.updateSegment(
+                            isFirst: true,
+                            item: item,
+                            value: 0,
+                          );
                         }
                         if (flag) {
                           (context as Element).markNeedsBuild();
@@ -452,6 +456,26 @@ class _PostPanelState extends State<PostPanel>
                           .toList(),
                       getSelectTitle: (category) => category.title,
                     ),
+                    if (item.category.isGroup)
+                      PopupMenuText<SegmentSubCategory>(
+                        title: '子类别',
+                        value: () =>
+                            item.subCategory ??
+                            item.category.subCategories.first,
+                        onSelected: (sub) {
+                          item.subCategory = sub;
+                          return false;
+                        },
+                        itemBuilder: (context) => item.category.subCategories
+                            .map(
+                              (sub) => PopupMenuItem(
+                                value: sub,
+                                child: Text(sub.subTitle),
+                              ),
+                            )
+                            .toList(),
+                        getSelectTitle: (sub) => sub.subTitle,
+                      ),
                     PopupMenuText(
                       title: '行为类别',
                       value: () => item.actionType,
