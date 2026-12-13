@@ -72,13 +72,6 @@ class _HomePageState extends CommonPageState<HomePage>
           ),
         ),
       );
-      if (_homeController.hideTopBar &&
-          _mainController.barHideType == .instant) {
-        tabBar = Material(
-          color: _colorScheme.surface,
-          child: tabBar,
-        );
-      }
     } else {
       tabBar = const SizedBox(height: 6);
     }
@@ -130,17 +123,24 @@ class _HomePageState extends CommonPageState<HomePage>
         );
       }
       if (_homeController.showTopBar case final showTopBar?) {
+        final bar = Container(
+          height: Style.topBarHeight,
+          padding: padding,
+          child: child,
+        );
         return Obx(() {
           final showSearchBar = showTopBar.value;
           return AnimatedOpacity(
             opacity: showSearchBar ? 1 : 0,
             duration: const Duration(milliseconds: 300),
-            child: AnimatedContainer(
-              curve: Curves.easeInOutCubicEmphasized,
-              duration: const Duration(milliseconds: 500),
-              height: showSearchBar ? Style.topBarHeight : 0,
-              padding: padding,
-              child: child,
+            child: ClipRect(
+              child: AnimatedAlign(
+                alignment: Alignment.bottomCenter,
+                curve: Curves.easeInOutCubicEmphasized,
+                duration: const Duration(milliseconds: 500),
+                heightFactor: showSearchBar ? 1 : 0,
+                child: bar,
+              ),
             ),
           );
         });
