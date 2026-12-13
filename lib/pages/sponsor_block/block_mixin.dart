@@ -156,26 +156,41 @@ mixin BlockMixin on GetxController {
         _segmentList.addAll(
           list
               .where(
-                (item) =>
-                    (!effectiveUseBlockConfig ||
-                        blockConfig.enableList.contains(item.category)) &&
-                    item.segment[1] >= item.segment[0],
+                (item) {
+                  if (item.segment[1] < item.segment[0]) {
+                    return false;
+                  }
+                  final resolved = SegmentType.resolveCategory(item.category);
+                  if (resolved == null) {
+                    return false;
+                  }
+                  return !effectiveUseBlockConfig ||
+                      blockConfig.enableList.contains(resolved.type.name);
+                },
               )
               .map(
-                (item) {
-                  final segmentModel = SegmentModel.fromItemModel(
-                    item,
-                    effectiveUseBlockConfig ? blockConfig : null,
-                  );
-                  if (segmentModel.segment == const (0, 0)) {
-                    videoLabel?.value +=
-                        '${videoLabel!.value.isNotEmpty ? '/' : ''}${segmentModel.segmentType.title}';
-                  }
-
-                  return segmentModel;
-                },
+                (item) => SegmentModel.fromItemModel(
+                  item,
+                  effectiveUseBlockConfig ? blockConfig : null,
+                ),
               ),
         );
+
+        if (videoLabel case final videoLabel?) {
+          // 非组内整片标签优先于组内标签（如 AIGC）展示，与插件展示优先级一致
+          final fullSegments = _segmentList
+              .where((e) => e.segment == const (0, 0))
+              .toList()
+            ..sort(
+              (a, b) => (a.segmentType.isGroup ? 1 : 0).compareTo(
+                b.segmentType.isGroup ? 1 : 0,
+              ),
+            );
+          final labels = <String>{
+            for (final seg in fullSegments) seg.displayTitle,
+          };
+          videoLabel.value = labels.join('/');
+        }
 
         // _segmentProgressList
         segmentProgressList.addAll(
@@ -243,7 +258,7 @@ mixin BlockMixin on GetxController {
 
   void _skipToast(SegmentModel item) {
     if (autoPlay && Pref.blockToast) {
-      _showBlockToast('已跳过${item.segmentType.shortTitle}片段');
+      _showBlockToast('已跳过${item.shortTitle}片段');
     }
     if (_segmentSourceIsBlock && Pref.blockTrack) {
       SponsorBlock.viewedVideoSponsorTime(item.uuid);
@@ -263,12 +278,12 @@ mixin BlockMixin on GetxController {
       if (isSkip) {
         _skipToast(item);
       } else {
-        _showBlockToast('已跳至${item.segmentType.shortTitle}');
+        _showBlockToast('已跳至${item.shortTitle}');
       }
     } catch (e) {
       if (kDebugMode) debugPrint('failed to skip: $e');
       if (isSkip) {
-        _showBlockToast('${item.segmentType.shortTitle}片段跳过失败');
+        _showBlockToast('${item.shortTitle}片段跳过失败');
       } else {
         _showBlockToast('跳转失败');
       }
@@ -321,20 +336,27 @@ mixin BlockMixin on GetxController {
   ).then((i) => SmartDialog.showToast(i.isSuccess ? '投票成功' : '投票失败: $i'));
 
   void _showCategoryDialog(SegmentModel segment) {
+    final choices = <(SegmentType type, String wireCategory, String title)>[
+      for (final type in SegmentType.values)
+        if (type.isGroup)
+          for (final sub in type.subCategories) (type, sub.name, sub.title)
+        else
+          (type, type.name, type.title),
+    ];
     showDialog(
       context: Get.context!,
       builder: (context) => SimpleDialog(
         clipBehavior: .hardEdge,
         contentPadding: const .symmetric(vertical: 10),
-        children: SegmentType.values
+        children: choices
             .map(
-              (item) => ListTile(
+              (choice) => ListTile(
                 dense: true,
                 onTap: () {
                   Get.back();
                   SponsorBlock.voteOnSponsorTime(
                     uuid: segment.uuid,
-                    category: item,
+                    category: choice.$2,
                   ).then((i) {
                     SmartDialog.showToast(
                       '类别更改${i.isSuccess ? '成功' : '失败: $i'}',
@@ -351,13 +373,13 @@ mixin BlockMixin on GetxController {
                           width: 10,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: blockConfig._getColor(item),
+                            color: blockConfig._getColor(choice.$1),
                           ),
                         ),
                         style: const TextStyle(fontSize: 14, height: 1),
                       ),
                       TextSpan(
-                        text: ' ${item.title}',
+                        text: ' ${choice.$3}',
                         style: const TextStyle(fontSize: 14, height: 1),
                       ),
                     ],
@@ -402,7 +424,7 @@ mixin BlockMixin on GetxController {
                         style: const TextStyle(fontSize: 14, height: 1),
                       ),
                       TextSpan(
-                        text: ' ${item.segmentType.title}',
+                        text: ' ${item.displayTitle}',
                         style: const TextStyle(fontSize: 14, height: 1),
                       ),
                     ],
