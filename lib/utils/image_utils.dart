@@ -1,7 +1,9 @@
 import 'dart:async' show FutureOr;
+import 'dart:convert' show base64Encode;
 import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data' show Uint8List;
+import 'dart:ui' as ui;
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/http/init.dart';
@@ -21,6 +23,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:live_photo_maker/live_photo_maker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nativeapi/nativeapi.dart' as nativeapi show Clipboard, Image;
 import 'package:path/path.dart' as path;
 import 'package:saver_gallery/saver_gallery.dart';
 import 'package:share_plus/share_plus.dart';
@@ -50,33 +53,119 @@ abstract final class ImageUtils {
     }
   }
 
+  static bool isPngBytes(Uint8List bytes) =>
+      bytes.length >= 8 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47 &&
+      bytes[4] == 0x0D &&
+      bytes[5] == 0x0A &&
+      bytes[6] == 0x1A &&
+      bytes[7] == 0x0A;
+
+  /// B 站图床的 AVIF 链接直接改写为请求 PNG，避免 Linux 引擎无 AVIF 解码器
+  @visibleForTesting
+  static String resolveClipboardUrl(String url) {
+    final normalized = url.http2https;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return normalized;
+    final host = uri.host.toLowerCase();
+    final isBiliHost =
+        host == 'hdslb.com' ||
+        host.endsWith('.hdslb.com') ||
+        host == 'biliimg.com' ||
+        host.endsWith('.biliimg.com');
+    final uriPath = uri.path;
+    if (!isBiliHost || !uriPath.toLowerCase().endsWith('.avif')) {
+      return normalized;
+    }
+    final atIdx = uriPath.lastIndexOf('@');
+    final newPath = atIdx > uriPath.lastIndexOf('/')
+        ? '${uriPath.substring(0, uriPath.length - 5)}.png'
+        : '$uriPath@.png';
+    return uri.replace(path: newPath).toString();
+  }
+
+  /// 将图片字节规范化为 PNG；已是 PNG 则直接返回
+  @visibleForTesting
+  static Future<Uint8List> transcodeToPng(Uint8List bytes) async {
+    if (bytes.isEmpty) {
+      throw StateError('图片数据为空');
+    }
+    if (isPngBytes(bytes)) {
+      return bytes;
+    }
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        throw StateError('图片转码 PNG 失败');
+      }
+      return byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+    }
+  }
+
+  static void _writeImageLinux(Uint8List pngBytes) {
+    if (!nativeapi.Clipboard.instance.isSupported()) {
+      throw StateError('当前环境不支持系统剪贴板');
+    }
+    final nativeImage = nativeapi.Image.fromBase64(base64Encode(pngBytes));
+    if (nativeImage == null) {
+      throw StateError('无法解析图片数据');
+    }
+    try {
+      if (!nativeapi.Clipboard.instance.writeImage(nativeImage)) {
+        throw StateError('写入系统剪贴板失败');
+      }
+    } finally {
+      nativeImage.dispose();
+    }
+  }
+
   // 复制图片到剪贴板
   static Future<void> copyImg(String url) async {
+    File? tempFile;
     try {
       SmartDialog.showLoading(msg: '正在复制');
-      final file = (await CacheManager.manager.getFileFromCache(
-        url.http2https,
+      final downloadUrl = resolveClipboardUrl(url);
+      final cachedFile = (await CacheManager.manager.getFileFromCache(
+        downloadUrl,
       ))?.file;
-      File? tempFile;
-      final filePath = file?.path ??
-          () {
-            final name = Utils.getFileName(url);
-            final path = '$tmpDirPath/$name';
-            tempFile = File(path);
-            return path;
-          }();
-      if (file == null) {
-        final res = await Request().downloadFile(url.http2https, filePath);
+      final Uint8List rawBytes;
+      if (cachedFile != null) {
+        rawBytes = await cachedFile.readAsBytes();
+      } else {
+        final name = Utils.getFileName(downloadUrl);
+        final filePath = '$tmpDirPath/$name';
+        tempFile = File(filePath);
+        final res = await Request().downloadFile(downloadUrl, filePath);
         if (res.statusCode != 200) throw '${res.statusCode}';
+        rawBytes = await tempFile.readAsBytes();
       }
-      final bytes = await (file ?? tempFile!).readAsBytes();
-      await FlutterClipboard.copyImage(bytes);
+      final pngBytes = await transcodeToPng(rawBytes);
+      if (Platform.isLinux) {
+        _writeImageLinux(pngBytes);
+      } else {
+        await FlutterClipboard.copyImage(pngBytes);
+      }
       SmartDialog.dismiss(status: SmartStatus.loading);
       SmartDialog.showToast('已复制');
-      tempFile?.tryDel();
     } catch (e) {
       SmartDialog.dismiss(status: SmartStatus.loading);
       SmartDialog.showToast('复制失败: $e');
+    } finally {
+      tempFile?.tryDel();
     }
   }
 
