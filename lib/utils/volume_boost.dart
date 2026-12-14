@@ -28,6 +28,8 @@ class _VolumeBoostState {
     player.playbackRestart.listen((_) {
       unawaited(_enqueue(() async {
         _nativeOnly = false;
+        // 滤镜图重建后会恢复为 --af 列表里最初写入的 level_in。
+        _appliedGain = _attached ? _attachedGain : null;
         await _apply(_targetVolume);
       }).catchError((Object error, StackTrace stack) {
         debugPrint('VolumeBoost: $error\n$stack');
@@ -36,12 +38,15 @@ class _VolumeBoostState {
   }
 
   static const _label = 'pilinara_volume_boost';
+  static const _filterTarget = 'alimiter';
 
   final Player player;
   Future<void> _update = Future.value();
   double _targetVolume = 1;
   bool? _available;
   bool _attached = false;
+  String? _attachedGain;
+  String? _appliedGain;
   bool _nativeOnly = false;
 
   Future<void> setVolume(double volume) {
@@ -80,24 +85,39 @@ class _VolumeBoostState {
     // 与原生 volume 一样使用连续的三次方增益，不再为避免重建而按 dB 取整。
     final gain = math.pow(volume, 3).toDouble().toStringAsFixed(6);
     if (!_attached) {
-      await player.setVolume(100);
-      final result = await player.commandWithResult([
-        'af',
-        'add',
-        '@$_label:lavfi=[alimiter=level_in=$gain:limit=1:level=0]',
-      ]);
-      if (result < 0) {
-        await _fallback(volume);
-        return;
-      }
-      _attached = true;
+      await _attachOrReplace(gain, volume);
       return;
     }
+    if (_appliedGain == gain) return;
 
+    // 显式指定 target='alimiter'，避免默认 target='all' 时被图中
+    // abuffer/abuffersink/aresample 等滤镜覆写返回 ENOSYS。
     final result = await player.commandWithResult([
-      'af-command', _label, 'level_in', gain,
+      'af-command', _label, 'level_in', gain, _filterTarget,
     ]);
-    if (result < 0) await _fallback(volume);
+    if (result >= 0) {
+      _appliedGain = gain;
+      return;
+    }
+    // 缓冲中或首帧音频尚未建立滤镜图时 af-command 可能失败，先按同 label
+    // 原地替换 --af 条目，仍失败再回退原生音量。
+    await _attachOrReplace(gain, volume);
+  }
+
+  Future<void> _attachOrReplace(String gain, double volume) async {
+    await player.setVolume(100);
+    final result = await player.commandWithResult([
+      'af',
+      'add',
+      '@$_label:lavfi=[alimiter=level_in=$gain:limit=1:level=0]',
+    ]);
+    if (result < 0) {
+      await _fallback(volume);
+      return;
+    }
+    _attached = true;
+    _attachedGain = gain;
+    _appliedGain = gain;
   }
 
   Future<void> _fallback(double volume) async {
@@ -114,6 +134,8 @@ class _VolumeBoostState {
       throw StateError('Failed to remove volume boost filter ($result)');
     }
     _attached = false;
+    _attachedGain = null;
+    _appliedGain = null;
   }
 
   bool? _hasAlimiter() {
