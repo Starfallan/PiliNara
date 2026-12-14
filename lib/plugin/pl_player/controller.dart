@@ -1233,7 +1233,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       // 移动平台应用内音量模式：初始化系统音量
       systemVolume.value = (await FlutterVolumeController.getVolume()) ?? 1.0;
       // 从持久化存储读取应用内音量
-      volume.value = Pref.appVolume;
+      volume.value = Pref.appVolume.clamp(0.0, maxVolume).toDouble();
+      volumeBoostUnlocked = Pref.enableVolumeBoost && volume.value > 1.0;
     }
     final opt = {
       'video-sync': Pref.videoSync,
@@ -1773,10 +1774,14 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   // 音量增强二次确认：是否已解锁突破 100%（松手后重置）
   bool volumeBoostUnlocked = false;
 
+  // 已处于 >100% 增强区间时视为已解锁，避免重进应用后首次拖动被强行拉回 100%
+  bool get isVolumeBoostUnlocked =>
+      volumeBoostUnlocked || volume.value > 1.0;
+
   // 手势滑动时的音量上限：未解锁时最大 1.0，解锁后最大 2.0
   double get gestureVolumeMax {
     if (Pref.enableAppVolume && Pref.enableVolumeBoost) {
-      return volumeBoostUnlocked ? 2.0 : 1.0;
+      return isVolumeBoostUnlocked ? 2.0 : 1.0;
     }
     return maxVolume;
   }
@@ -1848,7 +1853,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           .toDouble();
       volume.value = appVolume;
       Pref.appVolume = appVolume;
-      volumeBoostUnlocked = false;
+      volumeBoostUnlocked = Pref.enableVolumeBoost && appVolume > 1.0;
 
       // 关闭上游固定增益，避免和应用内音量叠加
       await setVolumeCapped(_videoPlayerController, appVolume);
