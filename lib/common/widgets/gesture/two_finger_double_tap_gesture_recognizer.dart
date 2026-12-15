@@ -32,8 +32,10 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
   final Set<int> _downPointers = <int>{};
   final Set<int> _trackedPointers = <int>{};
   final Map<int, GestureArenaEntry> _entries = <int, GestureArenaEntry>{};
+  final Set<int> _heldPointers = <int>{};
 
   int _maxConcurrentPointers = 0;
+  int _totalPointerCount = 0;
   Duration? _tapStartTimestamp;
   bool _currentTapInvalid = false;
 
@@ -45,20 +47,31 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
     final pointer = event.pointer;
     if (_trackedPointers.contains(pointer)) return;
 
-    // If a previous tap was invalidated and still has leftover down pointers,
-    // reject any new pointer until all fingers lift.
+    // While a previous tap is invalidated with fingers still down, track any
+    // new physical pointers until lift without joining the gesture arena.
     if (_currentTapInvalid) {
+      _downPointers.add(pointer);
+      _trackedPointers.add(pointer);
+      GestureBinding.instance.pointerRouter.addRoute(pointer, _handleEvent);
       return;
     }
 
     if (_downPointers.isEmpty) {
       _tapStartTimestamp = event.timeStamp;
       _maxConcurrentPointers = 0;
+      _totalPointerCount = 0;
+      // Second tap started within doubleTapTimeout: cancel the inter-tap timer
+      // so holding the second tap across the 400ms mark won't reset state.
+      if (_firstTapCompleted) {
+        _doubleTapTimer?.cancel();
+        _doubleTapTimer = null;
+      }
     }
 
     _downPointers.add(pointer);
     _trackedPointers.add(pointer);
     _initialPositions[pointer] = event.position;
+    _totalPointerCount++;
     if (_downPointers.length > _maxConcurrentPointers) {
       _maxConcurrentPointers = _downPointers.length;
     }
@@ -66,8 +79,8 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
     GestureBinding.instance.pointerRouter.addRoute(pointer, _handleEvent);
     _entries[pointer] = GestureBinding.instance.gestureArena.add(pointer, this);
 
-    // Three or more simultaneous fingers: not a two-finger tap.
-    if (_maxConcurrentPointers > 2) {
+    // More than two simultaneous or alternating fingers: not a two-finger tap.
+    if (_maxConcurrentPointers > 2 || _totalPointerCount > 2) {
       _invalidateCurrentTap(resetDoubleTap: true);
     }
   }
@@ -77,6 +90,7 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
     if (!_trackedPointers.contains(pointer)) return;
 
     if (event is PointerMoveEvent) {
+      if (_currentTapInvalid) return;
       final initial = _initialPositions[pointer];
       if (initial != null &&
           (event.position - initial).distanceSquared > touchSlop * touchSlop) {
@@ -93,28 +107,37 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
         return;
       }
 
-      if (_downPointers.isEmpty) {
-        final start = _tapStartTimestamp;
-        final elapsed = start != null ? event.timeStamp - start : Duration.zero;
-        final isValidTwoFingerTap =
-            _maxConcurrentPointers == 2 && elapsed <= maxTapDuration;
-
-        if (isValidTwoFingerTap) {
-          _resolveAll(GestureDisposition.accepted);
-          _onValidTwoFingerTap();
-        } else {
-          _resolveAll(GestureDisposition.rejected);
-          _resetDoubleTapState();
+      if (_downPointers.isNotEmpty) {
+        // Hold the lifted pointer's arena until the remaining finger lifts so
+        // sweep(pointer) does not prematurely award victory when no other
+        // recognizer (e.g. DoubleTap in live rooms) holds the arena.
+        if (_entries.containsKey(pointer) && _heldPointers.add(pointer)) {
+          GestureBinding.instance.gestureArena.hold(pointer);
         }
-        _resetCurrentTapState();
+        return;
       }
+
+      final start = _tapStartTimestamp;
+      final elapsed = start != null ? event.timeStamp - start : Duration.zero;
+      final isValidTwoFingerTap =
+          _maxConcurrentPointers == 2 &&
+          _totalPointerCount == 2 &&
+          elapsed <= maxTapDuration;
+
+      if (isValidTwoFingerTap) {
+        _resolveAll(GestureDisposition.accepted);
+        _releaseHeldPointers();
+        _onValidTwoFingerTap();
+      } else {
+        _resolveAll(GestureDisposition.rejected);
+        _releaseHeldPointers();
+        _resetDoubleTapState();
+      }
+      _resetCurrentTapState();
     } else if (event is PointerCancelEvent) {
       _downPointers.remove(pointer);
       _stopTrackingPointer(pointer);
       _invalidateCurrentTap(resetDoubleTap: true);
-      if (_downPointers.isEmpty) {
-        _resetCurrentTapState();
-      }
     }
   }
 
@@ -134,7 +157,7 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
   void _invalidateCurrentTap({required bool resetDoubleTap}) {
     _currentTapInvalid = true;
     _resolveAll(GestureDisposition.rejected);
-    _stopTrackingAll();
+    _releaseHeldPointers();
     if (resetDoubleTap) {
       _resetDoubleTapState();
     }
@@ -149,6 +172,15 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
     _entries.clear();
     for (final entry in entries) {
       entry.resolve(disposition);
+    }
+  }
+
+  void _releaseHeldPointers() {
+    if (_heldPointers.isEmpty) return;
+    final held = List<int>.from(_heldPointers);
+    _heldPointers.clear();
+    for (final pointer in held) {
+      GestureBinding.instance.gestureArena.release(pointer);
     }
   }
 
@@ -171,7 +203,9 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
     _downPointers.clear();
     _stopTrackingAll();
     _entries.clear();
+    _releaseHeldPointers();
     _maxConcurrentPointers = 0;
+    _totalPointerCount = 0;
     _tapStartTimestamp = null;
     _currentTapInvalid = false;
   }
@@ -185,22 +219,30 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
   @override
   void acceptGesture(int pointer) {
     _entries.remove(pointer);
+    _heldPointers.remove(pointer);
   }
 
   @override
   void rejectGesture(int pointer) {
-    _entries.remove(pointer);
-    _downPointers.remove(pointer);
-    _stopTrackingPointer(pointer);
-    if (_downPointers.isEmpty) {
-      _resetCurrentTapState();
-    }
+    final wasInArena = _entries.remove(pointer) != null;
+    // Do not call gestureArena.release(pointer) synchronously inside
+    // rejectGesture: GestureArenaManager._resolve invokes rejectGesture before
+    // _tryToResolveArena, so releasing here can sweep and remove the arena
+    // entry while _resolve is still in progress.
+    _heldPointers.remove(pointer);
+    if (!wasInArena) return;
+
+    // External rejection: invalidate the whole current tap and drop any
+    // pending double-tap state, while keeping physical pointer tracking until
+    // all fingers lift.
+    _invalidateCurrentTap(resetDoubleTap: true);
   }
 
   @override
   void dispose() {
     _resetDoubleTapState();
     _resolveAll(GestureDisposition.rejected);
+    _releaseHeldPointers();
     _resetCurrentTapState();
     super.dispose();
   }

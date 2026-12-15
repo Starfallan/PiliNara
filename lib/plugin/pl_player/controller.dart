@@ -2093,7 +2093,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       videoPlayerController!.state.completed ||
       durationInMilliseconds - positionInMilliseconds <= 50;
 
-  // 双击播放、暂停
   void toggleDanmaku({bool showToast = false}) {
     final newVal = !enableShowDanmakuAdaptive.value;
     enableShowDanmakuAdaptive.value = newVal;
@@ -2110,6 +2109,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
     if (!isLive && isCompleted) {
       await seekTo(Duration.zero);
