@@ -489,6 +489,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   // 弹幕相关配置
   late final enableTapDm = PlatformUtils.isMobile && Pref.enableTapDm;
+  late final enableTwoFingerDoubleTapDm =
+      PlatformUtils.isMobile && Pref.enableTwoFingerDoubleTapDm;
   late RuleFilter filters = Pref.danmakuFilterRule;
   // 关联弹幕控制器
   DanmakuController<DanmakuExtra>? danmakuController;
@@ -2092,6 +2094,22 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       durationInMilliseconds - positionInMilliseconds <= 50;
 
   // 双击播放、暂停
+  void toggleDanmaku({bool showToast = false}) {
+    final newVal = !enableShowDanmakuAdaptive.value;
+    enableShowDanmakuAdaptive.value = newVal;
+    if (!tempPlayerConf) {
+      setting.put(
+        isLive
+            ? SettingBoxKey.enableShowLiveDanmaku
+            : SettingBoxKey.enableShowDanmaku,
+        newVal,
+      );
+    }
+    if (showToast) {
+      SmartDialog.showToast(newVal ? '已开启弹幕' : '已关闭弹幕');
+    }
+  }
+
   Future<void> onDoubleTapCenter() async {
     if (!isLive && isCompleted) {
       await seekTo(Duration.zero);
