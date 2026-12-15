@@ -225,16 +225,14 @@ class TwoFingerDoubleTapGestureRecognizer extends GestureRecognizer {
   @override
   void rejectGesture(int pointer) {
     final wasInArena = _entries.remove(pointer) != null;
-    // Do not call gestureArena.release(pointer) synchronously inside
-    // rejectGesture: GestureArenaManager._resolve invokes rejectGesture before
-    // _tryToResolveArena, so releasing here can sweep and remove the arena
-    // entry while _resolve is still in progress.
-    _heldPointers.remove(pointer);
+    // Keep _heldPointers intact on self-initiated rejection so the caller's
+    // _releaseHeldPointers() after _resolveAll() actually releases the hold
+    // without sweeping synchronously inside _resolve/_tryToResolveArena.
     if (!wasInArena) return;
 
-    // External rejection: invalidate the whole current tap and drop any
-    // pending double-tap state, while keeping physical pointer tracking until
-    // all fingers lift.
+    // External rejection: this pointer's arena is being resolved externally,
+    // so drop its hold record and invalidate/release any remaining entries.
+    _heldPointers.remove(pointer);
     _invalidateCurrentTap(resetDoubleTap: true);
   }
 

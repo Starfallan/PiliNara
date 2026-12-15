@@ -471,6 +471,106 @@ void main() {
       expect(twoFingerCount, 0);
     },
   );
+
+  testWidgets(
+    'releases held pointer arena on self-rejection and dispose so competing recognizers sweep',
+    (tester) async {
+      late TwoFingerDoubleTapGestureRecognizer twoFinger;
+      late _PassiveArenaMember passiveA;
+      late _PassiveArenaMember passiveB;
+      var twoFingerDisposed = false;
+
+      await tester.pumpWidget(
+        _GestureHarness(
+          onInit: () {
+            twoFinger = TwoFingerDoubleTapGestureRecognizer(
+              onTwoFingerDoubleTap: () {},
+            );
+            passiveA = _PassiveArenaMember();
+            passiveB = _PassiveArenaMember();
+          },
+          onPointerDown: (event) {
+            if (!twoFingerDisposed) {
+              twoFinger.addPointer(event);
+            }
+            passiveA.addPointer(event);
+            passiveB.addPointer(event);
+          },
+          onDispose: () {
+            if (!twoFingerDisposed) {
+              twoFinger.dispose();
+            }
+            passiveA.dispose();
+            passiveB.dispose();
+          },
+        ),
+      );
+
+      // Two fingers down, p1 lifts (held by twoFinger), then p2 drags past
+      // slop so twoFinger self-rejects. With two passive members remaining,
+      // passiveA only wins p1 if twoFinger actually calls arena.release(p1).
+      final g1 = await tester.startGesture(
+        const Offset(200, 200),
+        pointer: 101,
+      );
+      final g2 = await tester.startGesture(
+        const Offset(240, 200),
+        pointer: 102,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await g1.up();
+      expect(passiveA.acceptedPointers, isEmpty);
+
+      await g2.moveBy(const Offset(50, 0));
+      await tester.pump();
+      expect(passiveA.acceptedPointers, contains(101));
+
+      await g2.up();
+      await tester.pump();
+
+      // Same hold-release contract when recognizer is disposed mid-tap.
+      passiveA.acceptedPointers.clear();
+      final g3 = await tester.startGesture(
+        const Offset(200, 200),
+        pointer: 103,
+      );
+      final g4 = await tester.startGesture(
+        const Offset(240, 200),
+        pointer: 104,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await g3.up();
+      expect(passiveA.acceptedPointers, isEmpty);
+
+      twoFinger.dispose();
+      twoFingerDisposed = true;
+      await tester.pump();
+      expect(passiveA.acceptedPointers, contains(103));
+
+      await g4.up();
+      await tester.pump();
+    },
+  );
+}
+
+class _PassiveArenaMember extends GestureRecognizer {
+  final List<int> acceptedPointers = <int>[];
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    GestureBinding.instance.gestureArena.add(event.pointer, this);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    acceptedPointers.add(pointer);
+  }
+
+  @override
+  void rejectGesture(int pointer) {}
+
+  @override
+  String get debugDescription => 'passive arena member';
 }
 
 class _GestureHarness extends StatefulWidget {
