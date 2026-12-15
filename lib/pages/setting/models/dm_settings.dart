@@ -31,7 +31,7 @@ List<SettingsModel> get dmSettings => [
     setKey: SettingBoxKey.enableDanmakuMask,
     defaultVal: false,
   ),
-  if (PlatformUtils.isMobile)
+  if (PlatformUtils.isMobile) ...[
     const SwitchModel(
       title: '启用点击弹幕',
       subtitle: '点击弹幕悬停，支持点赞、复制、举报操作',
@@ -39,6 +39,14 @@ List<SettingsModel> get dmSettings => [
       setKey: SettingBoxKey.enableTapDm,
       defaultVal: true,
     ),
+    const SwitchModel(
+      title: '双指双击开关弹幕',
+      subtitle: '播放页双指双击屏幕快捷开启或关闭弹幕',
+      leading: Icon(CustomIcons.dm_settings),
+      setKey: SettingBoxKey.enableTwoFingerDoubleTapDm,
+      defaultVal: true,
+    ),
+  ],
   NormalModel(
     title: '弹幕行高',
     subtitle: '默认1.6',
