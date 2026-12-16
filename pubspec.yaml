@@ -45,7 +45,7 @@ dependencies:
   audio_service_win:
     git:
       url: https://github.com/Starfallan/audio_service_win.git
-      ref: main
+      ref: upstream
   audio_service_mpris:
     git:
       url: https://github.com/Tobiichi-Origuchi/audio-service-mpris.git

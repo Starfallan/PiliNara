@@ -135,11 +135,11 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: main
-      resolved-ref: ef8d0db373f5cf193f7679ef2f2bb12bc6e921ba
+      ref: upstream
+      resolved-ref: aaf9c14a0913ff00ecf57ef739c784e3cdc9faf9
       url: "https://github.com/Starfallan/audio_service_win.git"
     source: git
-    version: "0.0.3"
+    version: "0.1.0"
   audio_session:
     dependency: "direct main"
     description:
