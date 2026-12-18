@@ -92,6 +92,7 @@ dependencies:
     git:
       url: https://github.com/bggRGjQaUbCoE/extended_nested_scroll_view.git
       ref: dev
+  ffmpeg_kit_flutter_new_min: ^5.0.0
   ffi: ^2.2.0
   file_picker: ^13.1.0
   fixnum: ^1.1.1

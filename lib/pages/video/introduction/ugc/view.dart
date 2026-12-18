@@ -28,6 +28,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
+import 'package:PiliPlus/services/download/mp4_download_service.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -537,6 +538,29 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
               onTap: () => videoDetailCtr.onDownload(context),
               text: '缓存',
               semanticsLabel: '缓存',
+            ),
+          if (!videoDetailCtr.isFileSource)
+            ActionItem(
+              icon: const Icon(Icons.video_file_outlined),
+              onTap: () async {
+                final videoUrl = videoDetailCtr.videoUrl;
+                if (videoUrl.isNullOrEmpty || videoDetailCtr.isQuerying) {
+                  SmartDialog.showToast('视频流尚未准备好');
+                  return;
+                }
+                final playInfo = videoDetailCtr.data;
+                await Mp4DownloadService.downloadAndShare(
+                  context: context,
+                  title:
+                      introController.videoDetail.value.title ??
+                      videoDetailCtr.bvid,
+                  videoUrl: videoUrl!,
+                  audioUrl: videoDetailCtr.audioUrl,
+                  isDash: playInfo.dash != null,
+                );
+              },
+              text: 'MP4',
+              semanticsLabel: '下载 MP4',
             ),
           Obx(
             () => ActionItem(

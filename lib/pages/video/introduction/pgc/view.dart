@@ -20,11 +20,13 @@ import 'package:PiliPlus/pages/video/introduction/pgc/widgets/episode.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/widgets/season.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/widgets/section.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
+import 'package:PiliPlus/services/download/mp4_download_service.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -454,6 +456,29 @@ class _PgcIntroPageState extends State<PgcIntroPage> {
               onTap: () => videoDetailCtr.onDownload(context),
               text: '缓存',
               semanticsLabel: '缓存',
+            ),
+          if (!videoDetailCtr.isFileSource)
+            ActionItem(
+              icon: const Icon(Icons.video_file_outlined),
+              onTap: () async {
+                final videoUrl = videoDetailCtr.videoUrl;
+                if (videoUrl == null ||
+                    videoUrl.isEmpty ||
+                    videoDetailCtr.isQuerying) {
+                  SmartDialog.showToast('视频流尚未准备好');
+                  return;
+                }
+                final playInfo = videoDetailCtr.data;
+                await Mp4DownloadService.downloadAndShare(
+                  context: context,
+                  title: introController.pgcItem.title ?? videoDetailCtr.bvid,
+                  videoUrl: videoUrl,
+                  audioUrl: videoDetailCtr.audioUrl,
+                  isDash: playInfo.dash != null,
+                );
+              },
+              text: 'MP4',
+              semanticsLabel: '下载 MP4',
             ),
           Obx(
             () => ActionItem(
