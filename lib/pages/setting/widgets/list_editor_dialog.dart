@@ -43,6 +43,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
   late List<TextEditingController> _controllers;
   final TextEditingController _addController = TextEditingController();
   final _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   bool _searching = false;
   final FocusNode _addFocusNode = FocusNode();
   final Set<int> _invalidEditIndexes = {};
@@ -74,6 +75,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
     }
     _addController.dispose();
     _searchController.dispose();
+    _scrollController.dispose();
     _addFocusNode.dispose();
     super.dispose();
   }
@@ -177,6 +179,21 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
     return null;
   }
 
+  void _resetScroll() {
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+  }
+
+  void _exitSearch() {
+    if (!_searching) return;
+    setState(() {
+      _searching = false;
+      _searchController.clear();
+    });
+    _resetScroll();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -191,14 +208,19 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
       title: Row(
         children: [
           Expanded(child: Text(widget.title)),
-          IconButton(
-            tooltip: _searching ? '退出搜索' : '搜索',
-            icon: Icon(_searching ? Icons.close : Icons.search),
-            onPressed: () => setState(() {
-              _searching = !_searching;
-              _searchController.clear();
-            }),
-          ),
+          if (_items.isNotEmpty || _searching)
+            IconButton(
+              tooltip: _searching ? '退出筛选' : '筛选',
+              icon: Icon(_searching ? Icons.close : Icons.search),
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                setState(() {
+                  _searching = !_searching;
+                  _searchController.clear();
+                });
+                _resetScroll();
+              },
+            ),
         ],
       ),
       contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
@@ -214,17 +236,23 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
                 autofocus: true,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
-                  hintText: widget.searchHint ?? '搜索${widget.itemLabel}',
+                  hintText: widget.searchHint ?? '筛选${widget.itemLabel}',
                   isDense: true,
                   suffixIcon: _searchController.text.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: '清空搜索',
+                          tooltip: '清空筛选',
                           icon: const Icon(Icons.clear),
-                          onPressed: () => setState(_searchController.clear),
+                          onPressed: () {
+                            setState(_searchController.clear);
+                            _resetScroll();
+                          },
                         ),
                 ),
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  setState(() {});
+                  _resetScroll();
+                },
               )
             else
               Row(
@@ -273,7 +301,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
                 child: Container(
                   constraints: const BoxConstraints(maxHeight: 300),
                   child: ListView.builder(
-                    key: ValueKey(query),
+                    controller: _scrollController,
                     shrinkWrap: true,
                     itemCount: matches?.length ?? _items.length,
                     itemBuilder: (context, position) {
@@ -343,15 +371,22 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
           onPressed: () {
             // A focus-loss validation may run before this button callback.
             if (_invalidEditIndexes.isNotEmpty) {
+              _exitSearch();
               SmartDialog.showToast('存在未修正的编辑项');
               return;
             }
             // Commit any in-progress edits before saving
             for (int i = 0; i < _items.length; i++) {
-              if (!_commitEdit(i)) return;
+              if (!_commitEdit(i)) {
+                _exitSearch();
+                return;
+              }
             }
             // Include text that has not been explicitly added yet.
-            if (!_addItem()) return;
+            if (!_addItem()) {
+              _exitSearch();
+              return;
+            }
             Get.back(result: _items);
           },
           child: const Text('保存'),
