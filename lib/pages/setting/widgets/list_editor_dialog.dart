@@ -9,10 +9,12 @@ class ListEditorDialog extends StatefulWidget {
   final String title;
   final List<String> initialItems;
   final String hintText;
+  final String? searchHint;
   final String itemLabel;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final String? Function(String)? validator;
+
   /// 判断单项是否能编译为正则，返回 false 的项会在行下方标注错误。
   final bool Function(String)? patternValidator;
   // When false, existing items use SelectableText instead of editable TextField
@@ -23,6 +25,7 @@ class ListEditorDialog extends StatefulWidget {
     required this.title,
     required this.initialItems,
     this.hintText = '点击添加按钮添加项目',
+    this.searchHint,
     this.itemLabel = '项目',
     this.keyboardType,
     this.inputFormatters,
@@ -39,6 +42,8 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
   late List<String> _items;
   late List<TextEditingController> _controllers;
   final TextEditingController _addController = TextEditingController();
+  final _searchController = TextEditingController();
+  bool _searching = false;
   final FocusNode _addFocusNode = FocusNode();
   final Set<int> _invalidEditIndexes = {};
   final Set<int> _invalidPatternIndexes = {};
@@ -68,6 +73,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
       c.dispose();
     }
     _addController.dispose();
+    _searchController.dispose();
     _addFocusNode.dispose();
     super.dispose();
   }
@@ -174,8 +180,27 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final query = _searchController.text.trim().toLowerCase();
+    final matches = query.isEmpty
+        ? null
+        : [
+            for (final (index, item) in _items.indexed)
+              if (item.toLowerCase().contains(query)) index,
+          ];
     return AlertDialog(
-      title: Text(widget.title),
+      title: Row(
+        children: [
+          Expanded(child: Text(widget.title)),
+          IconButton(
+            tooltip: _searching ? '退出搜索' : '搜索',
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: () => setState(() {
+              _searching = !_searching;
+              _searchController.clear();
+            }),
+          ),
+        ],
+      ),
       contentPadding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       content: SizedBox(
         width: double.maxFinite,
@@ -183,41 +208,60 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _addController,
-                    focusNode: _addFocusNode,
-                    keyboardType: widget.keyboardType,
-                    inputFormatters: widget.inputFormatters,
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      isDense: true,
-                      errorText: _addError,
+            if (_searching)
+              TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: widget.searchHint ?? '搜索${widget.itemLabel}',
+                  isDense: true,
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空搜索',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setState(_searchController.clear),
+                        ),
+                ),
+                onChanged: (_) => setState(() {}),
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _addController,
+                      focusNode: _addFocusNode,
+                      keyboardType: widget.keyboardType,
+                      inputFormatters: widget.inputFormatters,
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        isDense: true,
+                        errorText: _addError,
+                      ),
+                      onChanged: (_) {
+                        if (_addError != null) setState(() => _addError = null);
+                      },
+                      onSubmitted: (_) => _addItem(),
                     ),
-                    onChanged: (_) {
-                      if (_addError != null) setState(() => _addError = null);
-                    },
-                    onSubmitted: (_) => _addItem(),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.add_circle_outline),
-                  onPressed: _addItem,
-                  tooltip: '添加',
-                ),
-              ],
-            ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: _addItem,
+                    tooltip: '添加',
+                  ),
+                ],
+              ),
             const SizedBox(height: 12),
-            if (_items.isEmpty)
+            if (_items.isEmpty || matches?.isEmpty == true)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Center(
                   child: Text(
-                    '暂无${widget.itemLabel}',
+                    _items.isEmpty ? '暂无${widget.itemLabel}' : '没有匹配的结果',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.outline,
                     ),
@@ -229,10 +273,13 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
                 child: Container(
                   constraints: const BoxConstraints(maxHeight: 300),
                   child: ListView.builder(
+                    key: ValueKey(query),
                     shrinkWrap: true,
-                    itemCount: _items.length,
-                    itemBuilder: (context, index) {
+                    itemCount: matches?.length ?? _items.length,
+                    itemBuilder: (context, position) {
+                      final index = matches?[position] ?? position;
                       return Card(
+                        key: ObjectKey(_controllers[index]),
                         margin: const EdgeInsets.only(bottom: 8),
                         child: ListTile(
                           dense: true,
