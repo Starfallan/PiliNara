@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/danmaku/danmaku_font_sync_mode.dart';
+import 'package:PiliPlus/pages/setting/widgets/searchable_picker.dart';
 import 'package:PiliPlus/utils/extension/box_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
@@ -253,33 +254,9 @@ class _FontSettingPageState extends State<FontSettingPage> {
                   const Text('字体：', style: TextStyle(fontWeight: .bold)),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: StaticPopupMenuButton<String>(
-                      initialValue: _selectedFont ?? _systemFontSentinel,
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(8),
-                      itemBuilder: (context) => [
-                        if (customFonts.isNotEmpty) ...[
-                          for (final font in customFonts)
-                            _importedFontItem(font),
-                          const CustomPopupMenuDivider(height: 8),
-                        ],
-                        const CustomPopupMenuItem<String>(
-                          value: _systemFontSentinel,
-                          height: 40,
-                          child: Text('系统默认'),
-                        ),
-                        for (final font in _fonts)
-                          CustomPopupMenuItem<String>(
-                            value: font,
-                            height: 40,
-                            child: Text(
-                              font,
-                              style: TextStyle(fontFamily: font),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onSelected: _onFontSelected,
+                      onTap: () => _showFontPicker(customFonts),
                       child: _selectorLabel(
                         text: _fontLabel,
                         fontFamily: _selectedFont,
@@ -448,36 +425,66 @@ class _FontSettingPageState extends State<FontSettingPage> {
     );
   }
 
-  /// 已导入字体条目，行尾带移除按钮
-  PopupMenuEntry<String> _importedFontItem(String fontFamily) {
-    return CustomPopupMenuItem<String>(
-      value: fontFamily,
-      height: 44,
-      padding: const EdgeInsets.only(left: 12, right: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              FontUtils.displayName(fontFamily),
-              style: TextStyle(fontFamily: fontFamily),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          IconButton(
-            tooltip: '移除',
-            icon: const Icon(Icons.close, size: 18),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            onPressed: () {
-              // 先关掉菜单本身，再改动列表
-              if (Get.routing.route is! GetPageRoute) Get.back();
-              _removeFont(fontFamily);
-            },
-          ),
-        ],
+  /// 可搜索虚拟化字体选择器：已导入字体置顶并附移除操作，系统字体按各自族名预览
+  Future<void> _showFontPicker(List<String> customFonts) async {
+    final customSet = customFonts.toSet();
+    final items = <SearchablePickerItem<String>>[
+      for (final font in customFonts)
+        SearchablePickerItem(
+          value: font,
+          label: FontUtils.displayName(font),
+        ),
+      const SearchablePickerItem(
+        value: _systemFontSentinel,
+        label: '系统默认',
       ),
+      for (final font in _fonts)
+        SearchablePickerItem(value: font, label: font),
+    ];
+
+    final selected = await showSearchablePicker<String>(
+      context: context,
+      title: '选择字体',
+      items: items,
+      selectedValue: _selectedFont ?? _systemFontSentinel,
+      searchHint: '搜索字体名称',
+      emptyText: '未找到匹配的字体',
+      itemTextStyleBuilder: (item, baseStyle) => item.value.isEmpty
+          ? baseStyle
+          : baseStyle.copyWith(fontFamily: item.value),
+      itemTrailingBuilder: (pickerContext, item) {
+        if (!customSet.contains(item.value)) return null;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: colorScheme.outline.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '已导入',
+                style: TextStyle(fontSize: 10, color: colorScheme.outline),
+              ),
+            ),
+            IconButton(
+              tooltip: '移除',
+              icon: const Icon(Icons.close, size: 16),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+              onPressed: () {
+                Navigator.pop(pickerContext);
+                _removeFont(item.value);
+              },
+            ),
+          ],
+        );
+      },
     );
+    if (selected != null) {
+      await _onFontSelected(selected);
+    }
   }
 
   /// 当前选中字体的显示名（字体/弹幕共用）

@@ -1,5 +1,5 @@
-import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
 import 'package:PiliPlus/pages/setting/ai_setting/controller.dart';
+import 'package:PiliPlus/pages/setting/widgets/searchable_picker.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -359,9 +359,9 @@ class AiSettingPage extends StatelessWidget {
   }
 
   // 模型选择
-  /// M3 exposed dropdown：filled 容器 + 下拉箭头做触发器，
-  /// 弹出列表复用外观-字体设置同款 MD3E 菜单（16dp 容器圆角、40dp 行高、
-  /// 选中项 secondaryContainer 高亮、长模型名省略、长列表可滚动）
+  /// M3 exposed dropdown 触发器：点击弹出可搜索、虚拟化渲染的模型选择器
+  /// （桌面/宽屏用居中 Dialog，移动端窄屏用 ModalBottomSheet），
+  /// 避免几百上千个模型时全量构建 PopupMenu 导致卡顿
   Widget _buildModelSelector(
     BuildContext context,
     AiSettingController controller,
@@ -370,48 +370,56 @@ class AiSettingPage extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final model = controller.model.value;
     const radius = BorderRadius.vertical(top: Radius.circular(4));
-    return StaticPopupMenuButton<String>(
-      initialValue: model.isEmpty ? null : model,
+    return Material(
+      color: colorScheme.surfaceContainerHighest,
       borderRadius: radius,
-      itemBuilder: (context) => [
-        for (final item in controller.modelList)
-          CustomPopupMenuItem<String>(
-            value: item,
-            height: 40,
-            child: Text(
-              item,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          final selected = await showSearchablePicker<String>(
+            context: context,
+            title: '选择模型',
+            items: [
+              for (final item in controller.modelList)
+                SearchablePickerItem(value: item, label: item),
+            ],
+            selectedValue: model.isEmpty ? null : model,
+            searchHint: '搜索模型（支持空格分词）',
+            emptyText: '未找到匹配的模型',
+            customValueParser: (query) => query,
+            customValueLabelBuilder: (query) => '使用自定义模型：$query',
+          );
+          if (selected != null) {
+            controller.saveModel(selected);
+          }
+        },
+        child: SizedBox(
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Icon(Icons.smart_toy, color: colorScheme.onSurfaceVariant),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    model.isEmpty ? '请选择模型' : model,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: model.isEmpty
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ],
             ),
           ),
-      ],
-      onSelected: controller.saveModel,
-      // 用 Ink 而非 Container：Container 的填充色会盖住水波纹
-      child: Ink(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest,
-          borderRadius: radius,
-        ),
-        child: Row(
-          children: [
-            Icon(Icons.smart_toy, color: colorScheme.onSurfaceVariant),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                model.isEmpty ? '请选择模型' : model,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: model.isEmpty
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.onSurface,
-                ),
-              ),
-            ),
-            Icon(Icons.arrow_drop_down, color: colorScheme.onSurfaceVariant),
-          ],
         ),
       ),
     );
