@@ -21,6 +21,7 @@ import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_detail/staff.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat_detail.dart';
+import 'package:PiliPlus/pages/ai_chat/controller.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/video/related/controller.dart';
@@ -515,6 +516,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     BaseEpisodeItem episode, {
     bool isStein = false,
     bool manual = false,
+    Duration? seekTo,
   }) async {
     try {
       final String bvid = episode.bvid ?? this.bvid;
@@ -565,12 +567,18 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
         ..onReset(isStein: isStein)
         ..bvid = bvid
         ..aid = aid
-        ..cid.value = cid
-        ..queryVideoUrl();
+        ..cid.value = cid;
+      if (seekTo != null) {
+        videoDetailCtr.defaultST = seekTo;
+      }
+      videoDetailCtr.queryVideoUrl();
 
       if (lastBvid != bvid) {
         reload = true;
         aiConclusionResult = null;
+        if (Get.isRegistered<AiChatController>(tag: heroTag)) {
+          Get.find<AiChatController>(tag: heroTag).clearMessages();
+        }
 
         if (cover != null && cover.isNotEmpty) {
           videoDetailCtr.cover.value = cover;
