@@ -87,6 +87,9 @@ class AiChatController extends GetxController {
   Timer? _reasoningTimer;
   ChatMessage? _reasoningTimerMsg;
 
+  // --- 长文本提示自动收起计时器 ---
+  Timer? _subtitleWarningTimer;
+
   @override
   void onInit() {
     super.onInit();
@@ -97,7 +100,22 @@ class AiChatController extends GetxController {
   void onClose() {
     cancelRequest();
     _stopReasoningTimer();
+    _hideSubtitleWarning();
     super.onClose();
+  }
+
+  void _showSubtitleWarning() {
+    _subtitleWarningTimer?.cancel();
+    subtitleWarning.value = true;
+    _subtitleWarningTimer = Timer(const Duration(seconds: 4), () {
+      if (!isClosed) subtitleWarning.value = false;
+    });
+  }
+
+  void _hideSubtitleWarning() {
+    _subtitleWarningTimer?.cancel();
+    _subtitleWarningTimer = null;
+    subtitleWarning.value = false;
   }
 
   UgcIntroController? get _ugcIntroCtl =>
@@ -272,7 +290,11 @@ class AiChatController extends GetxController {
       }
       final processed = VideoHttp.preprocessSubtitlesForAi(body);
       subtitleText = processed.text;
-      subtitleWarning.value = processed.isTooLong;
+      if (processed.isTooLong) {
+        _showSubtitleWarning();
+      } else {
+        _hideSubtitleWarning();
+      }
     }
 
     if (!_isCurrentRequest(token)) return;
@@ -574,7 +596,11 @@ class AiChatController extends GetxController {
         ..clear()
         ..addAll(addedPages);
 
-      subtitleWarning.value = totalLoadedChars > 20000;
+      if (totalLoadedChars > 20000) {
+        _showSubtitleWarning();
+      } else {
+        _hideSubtitleWarning();
+      }
 
       final dividerText = _formatMultiPartDivider(
         succeeded,
@@ -880,10 +906,6 @@ class AiChatController extends GetxController {
   }
 
   Future<void> _streamResponse(CancelToken token, ChatMessage response) async {
-    if (!isMultiPart) {
-      subtitleWarning.value = false;
-    }
-
     final chatMessages = _buildOutboundMessages();
 
     await for (final delta in AiChatService.streamChat(
@@ -958,12 +980,12 @@ class AiChatController extends GetxController {
   void clearMessages() {
     cancelRequest();
     _stopReasoningTimer();
+    _hideSubtitleWarning();
     messages.clear();
     loadedParts.clear();
     loadingPartPages.clear();
     newlyAddedPartPages.clear();
     _pendingFocusPartPages.clear();
-    subtitleWarning.value = false;
     hasVideoContext.value = false;
     _cachedVideoContext = null;
     _cachedMultiPartBaseContext = null;

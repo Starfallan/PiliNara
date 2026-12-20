@@ -9,6 +9,7 @@ import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/services/ai_chat/ai_chat_service.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
 import 'package:material_ui/material_ui.dart' hide TextField;
@@ -427,26 +428,31 @@ class _AiChatPageState extends State<AiChatPage>
                       : const SizedBox.shrink(),
                 ),
                 Divider(height: 1, color: colorScheme.outlineVariant),
-                Obx(() {
-                  if (!chatCtl.subtitleWarning.value) {
-                    return const SizedBox.shrink();
-                  }
-                  return Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 6,
-                    ),
-                    color: colorScheme.errorContainer,
-                    child: Text(
-                      '提示：当前视频文本较长，AI 首次阅读需要几秒钟，请耐心等待',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.onErrorContainer,
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: Obx(() {
+                    if (!chatCtl.subtitleWarning.value) {
+                      return const SizedBox.shrink();
+                    }
+                    return Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
                       ),
-                    ),
-                  );
-                }),
+                      color: colorScheme.errorContainer,
+                      child: Text(
+                        '提示：当前视频文本较长，AI 首次阅读需要几秒钟，请耐心等待',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.onErrorContainer,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
               ],
             ),
           ),
@@ -518,36 +524,7 @@ class _AiChatPageState extends State<AiChatPage>
                       color: colorScheme.outline,
                     ),
                   )
-                : DropdownButtonFormField<int>(
-                    // ignore: deprecated_member_use
-                    value: _selectedPromptIndex < _templates.length
-                        ? _selectedPromptIndex
-                        : 0,
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: _isCompact ? 6 : 8,
-                      ),
-                      isDense: true,
-                    ),
-                    items: _templates.asMap().entries.map((entry) {
-                      return DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(
-                          entry.value.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _selectedPromptIndex = value);
-                      }
-                    },
-                  ),
+                : _buildTemplateSelector(theme),
           ),
           const SizedBox(width: 12),
           Obx(() {
@@ -580,6 +557,95 @@ class _AiChatPageState extends State<AiChatPage>
           }),
         ],
       ),
+    );
+  }
+
+  /// MD3E 风格的模板选择下拉框：复用项目统一的 [StaticPopupMenuButton] 与
+  /// [CustomPopupMenuItem]（16dp 菜单容器圆角、12dp 选中胶囊高亮与勾选图标）。
+  Widget _buildTemplateSelector(ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    final selectedIndex = _selectedPromptIndex < _templates.length
+        ? _selectedPromptIndex
+        : 0;
+    final selectedName = _templates[selectedIndex].name;
+    const radius = BorderRadius.all(Radius.circular(12));
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final menuWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 220.0;
+        return StaticPopupMenuButton<int>(
+          initialValue: selectedIndex,
+          borderRadius: radius,
+          constraints: BoxConstraints(
+            minWidth: menuWidth,
+            maxWidth: menuWidth,
+          ),
+          itemBuilder: (context) => [
+            for (var i = 0; i < _templates.length; i++)
+              CustomPopupMenuItem<int>(
+                value: i,
+                height: 40,
+                selected: i == selectedIndex,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _templates[i].name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (i == selectedIndex) ...[
+                      const SizedBox(width: 8),
+                      Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: colorScheme.onSecondaryContainer,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+          onSelected: (value) {
+            if (value != _selectedPromptIndex) {
+              setState(() => _selectedPromptIndex = value);
+            }
+          },
+          child: Ink(
+            height: _isCompact ? 34 : 40,
+            padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+            decoration: BoxDecoration(
+              color: colorScheme.surfaceContainerLow,
+              borderRadius: radius,
+              border: Border.all(color: colorScheme.outlineVariant),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selectedName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 20,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
