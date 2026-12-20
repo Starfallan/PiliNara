@@ -980,6 +980,7 @@ abstract final class VideoHttp {
     required int cid,
     dynamic seasonId,
     dynamic epId,
+    CancelToken? cancelToken,
   }) async {
     assert(aid != null || bvid != null);
     final res = await Request().get(
@@ -991,6 +992,7 @@ abstract final class VideoHttp {
         'season_id': ?seasonId,
         'ep_id': ?epId,
       }),
+      cancelToken: cancelToken,
     );
     if (res.data['code'] == 0) {
       return Success(PlayInfoData.fromJson(res.data['data']));
@@ -1026,7 +1028,10 @@ abstract final class VideoHttp {
     String subtitleUrl, {
     CancelToken? cancelToken,
   }) async {
-    final res = await Request().get("https:$subtitleUrl", cancelToken: cancelToken);
+    final res = await Request().get(
+      subtitleUrl.http2https,
+      cancelToken: cancelToken,
+    );
     return res.data?['body'] as List?;
   }
 

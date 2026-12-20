@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/pages/ai_chat/controller.dart';
 import 'package:PiliPlus/pages/ai_chat/models.dart';
+import 'package:PiliPlus/pages/ai_chat/timestamp_parser.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/services/ai_chat/ai_chat_service.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
@@ -35,10 +38,13 @@ class _AiChatPageState extends State<AiChatPage>
   final _inputCtl = RichTextEditingController();
   final _focusNode = FocusNode(onKeyEvent: _handleKeyEvent);
   final _scrollCtl = ScrollController();
+  final _ribbonScrollCtl = ScrollController();
   late List<AiPromptTemplate> _templates;
   int _selectedPromptIndex = 0;
   bool _isAtBottom = true;
   bool _scrollScheduled = false;
+  bool _ribbonShowRightFade = false;
+  int _lastLoadedPartCount = 0;
 
   /// 手指拖拽中，此时不自动滚动，避免和手指抢滚动位置
   bool _userDragging = false;
@@ -93,7 +99,9 @@ class _AiChatPageState extends State<AiChatPage>
     chatCtl = Get.find<AiChatController>(tag: widget.heroTag);
     _templates = AiChatService.getTemplates();
     _scrollCtl.addListener(_onScroll);
+    _ribbonScrollCtl.addListener(_updateRibbonFadeMask);
     _focusNode.addListener(_onFocusChanged);
+    _lastLoadedPartCount = chatCtl.loadedParts.length;
   }
 
   @override
@@ -106,8 +114,40 @@ class _AiChatPageState extends State<AiChatPage>
     _scrollCtl
       ..removeListener(_onScroll)
       ..dispose();
+    _ribbonScrollCtl
+      ..removeListener(_updateRibbonFadeMask)
+      ..dispose();
     _barCollapse.dispose();
     super.dispose();
+  }
+
+  void _updateRibbonFadeMask() {
+    if (!_ribbonScrollCtl.hasClients) return;
+    final pos = _ribbonScrollCtl.position;
+    final shouldShow = pos.maxScrollExtent > 2 &&
+        pos.pixels < pos.maxScrollExtent - 4;
+    if (shouldShow != _ribbonShowRightFade && mounted) {
+      setState(() => _ribbonShowRightFade = shouldShow);
+    }
+  }
+
+  void _syncRibbonAfterUpdate(int loadedCount) {
+    final grew = loadedCount > _lastLoadedPartCount;
+    _lastLoadedPartCount = loadedCount;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_ribbonScrollCtl.hasClients) return;
+      if (grew) {
+        final maxExtent = _ribbonScrollCtl.position.maxScrollExtent;
+        if (maxExtent > 0) {
+          _ribbonScrollCtl.animateTo(
+            maxExtent,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      }
+      _updateRibbonFadeMask();
+    });
   }
 
   void _onScroll() {
@@ -287,7 +327,7 @@ class _AiChatPageState extends State<AiChatPage>
 
   void _sendSelectedPrompt() {
     if (_templates.isEmpty) return;
-    if (!chatCtl.hasSubtitles) {
+    if (!chatCtl.isMultiPart && !chatCtl.hasSubtitles) {
       SmartDialog.showToast('当前视频无字幕，请「载入上下文」后直接提问');
       return;
     }
@@ -352,8 +392,10 @@ class _AiChatPageState extends State<AiChatPage>
                   style: (_isCompact ? theme.textTheme.titleSmall : theme.textTheme.titleMedium)?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
-                 ),
-                 const Spacer(),
+                ),
+                const SizedBox(width: 8),
+                _buildCollapsedPartPill(theme),
+                const Spacer(),
                  Obx(() {
                   if (chatCtl.messages.isNotEmpty) {
                     return TextButton.icon(
@@ -379,6 +421,11 @@ class _AiChatPageState extends State<AiChatPage>
               key: _promptBarKey,
               children: [
                 _buildPromptBar(theme),
+                Obx(
+                  () => chatCtl.isMultiPart
+                      ? _buildPartContextRibbon(theme)
+                      : const SizedBox.shrink(),
+                ),
                 Divider(height: 1, color: colorScheme.outlineVariant),
                 Obx(() {
                   if (!chatCtl.subtitleWarning.value) {
@@ -507,10 +554,11 @@ class _AiChatPageState extends State<AiChatPage>
             final requesting = chatCtl.isRequesting.value;
             final hasContext = chatCtl.hasVideoContext.value;
             final hasSubs = chatCtl.hasSubtitles;
+            final multiPart = chatCtl.isMultiPart;
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!hasContext || !hasSubs)
+                if (!multiPart && (!hasContext || !hasSubs))
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: IconButton(
@@ -555,12 +603,15 @@ class _AiChatPageState extends State<AiChatPage>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  chatCtl.hasVideoContext.value
-                      ? '视频上下文已载入，请输入你的问题'
-                      : chatCtl.hasSubtitles
-                          ? '选择提示词后点击「分析」或「载入上下文」'
-                          : '输入问题开始对话',
-                  style: TextStyle(color: colorScheme.outline),
+                  chatCtl.isMultiPart
+                      ? '当前播放 P${chatCtl.currentPartPage}（共 ${chatCtl.videoParts.length} 个分P）\n点击「分析」自动载入当前P，或在上方分P栏批量勾选'
+                      : chatCtl.hasVideoContext.value
+                          ? '视频上下文已载入，请输入你的问题'
+                          : chatCtl.hasSubtitles
+                              ? '选择提示词后点击「分析」或「载入上下文」'
+                              : '输入问题开始对话',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colorScheme.outline, height: 1.5),
                 ),
               ],
             ),
@@ -580,7 +631,7 @@ class _AiChatPageState extends State<AiChatPage>
                itemCount: msgs.length,
                itemBuilder: (context, index) {
                  final msg = msgs[index];
-                 if (msg.isDivider) return _buildDivider(theme);
+                 if (msg.isDivider) return _buildDivider(msg, theme);
                  if (msg.role == 'user') {
                    final displayText = msg.templateName != null
                        ? '/${msg.templateName}'
@@ -607,20 +658,26 @@ class _AiChatPageState extends State<AiChatPage>
     });
   }
 
-  Widget _buildDivider(ThemeData theme) {
+  Widget _buildDivider(ChatMessage msg, ThemeData theme) {
     final colorScheme = theme.colorScheme;
     return Padding(
       padding: EdgeInsets.symmetric(vertical: _isCompact ? 8 : 12),
       child: Row(
         children: [
           Expanded(child: Divider(color: colorScheme.outlineVariant)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(
-              '已载入视频上下文',
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.outline,
+          Flexible(
+            flex: 4,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                msg.dividerText ?? '已载入视频上下文',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.outline,
+                ),
               ),
             ),
           ),
@@ -628,6 +685,292 @@ class _AiChatPageState extends State<AiChatPage>
         ],
       ),
     );
+  }
+
+  /// 顶栏收起后在标题栏右侧平滑淡入的分P状态胶囊（仅多P视频生效）。
+  Widget _buildCollapsedPartPill(ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    return ValueListenableBuilder<double>(
+      valueListenable: _barCollapse,
+      builder: (context, progress, _) {
+        final visible = progress > 0.55;
+        return Obx(() {
+          if (!chatCtl.isMultiPart) return const SizedBox.shrink();
+          final total = chatCtl.videoParts.length;
+          final loadedCount = chatCtl.loadedParts.length;
+          final curUnloaded = !chatCtl.isCurrentPartLoaded;
+          final requesting = chatCtl.isRequesting.value;
+          return IgnorePointer(
+            ignoring: !visible,
+            child: AnimatedOpacity(
+              opacity: visible ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              child: AnimatedScale(
+                scale: visible ? 1.0 : 0.9,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutBack,
+                child: Material(
+                  color: curUnloaded
+                      ? colorScheme.primaryContainer
+                      : colorScheme.secondaryContainer,
+                  borderRadius: BorderRadius.circular(99),
+                  child: InkWell(
+                    onTap: requesting ? null : _showPartPickerSheet,
+                    borderRadius: BorderRadius.circular(99),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(9, 4, 5, 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (curUnloaded) ...[
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: colorScheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            '分P $loadedCount/$total',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: curUnloaded
+                                  ? colorScheme.onPrimaryContainer
+                                  : colorScheme.onSecondaryContainer,
+                            ),
+                          ),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 16,
+                            color: curUnloaded
+                                ? colorScheme.onPrimaryContainer
+                                : colorScheme.onSecondaryContainer,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        });
+      },
+    );
+  }
+
+  /// 方案 3（MD3E 精修版）：位于模板栏下方的独立分P上下文条。
+  Widget _buildPartContextRibbon(ThemeData theme) {
+    final colorScheme = theme.colorScheme;
+    final loaded = chatCtl.loadedParts;
+    final total = chatCtl.videoParts.length;
+    final curCid = chatCtl.currentCid;
+    final curPage = chatCtl.currentPartPage;
+    final curLoaded = chatCtl.isCurrentPartLoaded;
+    final requesting = chatCtl.isRequesting.value;
+    final loadingPages = chatCtl.loadingPartPages;
+    final isLoadingCur = loadingPages.contains(curPage);
+    final isBatchLoading =
+        loadingPages.isNotEmpty && !(loadingPages.length == 1 && isLoadingCur);
+    final newlyAdded = chatCtl.newlyAddedPartPages;
+    final isNarrow = MediaQuery.sizeOf(context).width < 375;
+
+    _syncRibbonAfterUpdate(loaded.length);
+
+    final loadedStrip = loaded.isEmpty
+        ? Text(
+            '尚未载入分P上下文',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: colorScheme.outline),
+          )
+        : ShaderMask(
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: _ribbonShowRightFade
+                  ? const [Colors.black, Colors.black, Colors.transparent]
+                  : const [Colors.black, Colors.black, Colors.black],
+              stops: const [0.0, 0.84, 1.0],
+            ).createShader(bounds),
+            blendMode: BlendMode.dstIn,
+            child: SingleChildScrollView(
+              controller: _ribbonScrollCtl,
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (var i = 0; i < loaded.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    _LoadedPartChip(
+                      item: loaded[i],
+                      isPlaying: loaded[i].cid == curCid,
+                      animatePopIn: newlyAdded.contains(loaded[i].page),
+                      onTap: () => SmartDialog.showToast(
+                        'P${loaded[i].page}《${loaded[i].title}》已在上下文中'
+                        '${loaded[i].hasSubtitle ? '' : '（无字幕）'}',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                ],
+              ),
+            ),
+          );
+
+    return Container(
+      color: colorScheme.surfaceContainerLow,
+      padding: EdgeInsets.fromLTRB(16, _isCompact ? 1 : 2, 12, _isCompact ? 2 : 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: 36,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: loadedStrip,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (!curLoaded) ...[
+            InkWell(
+              onTap: requesting ? null : chatCtl.loadCurrentPartContext,
+              borderRadius: BorderRadius.circular(99),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: isLoadingCur
+                        ? colorScheme.secondaryContainer
+                        : colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(isLoadingCur ? 12 : 99),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isLoadingCur) ...[
+                        SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          '载入 P$curPage',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ] else ...[
+                        Icon(
+                          Icons.add_rounded,
+                          size: 15,
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          isNarrow ? 'P$curPage' : '载入 P$curPage',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          InkWell(
+            onTap: requesting ? null : _showPartPickerSheet,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Container(
+                height: 28,
+                padding: const EdgeInsets.fromLTRB(9, 0, 5, 0),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isBatchLoading) ...[
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '载入中',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                    ] else ...[
+                      Text(
+                        loaded.isEmpty ? '选P' : '选P ${loaded.length}/$total',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPartPickerSheet() async {
+    if (!chatCtl.isMultiPart || chatCtl.isRequesting.value) return;
+    final parts = chatCtl.videoParts;
+    if (parts.isEmpty) return;
+
+    final selected = await showModalBottomSheet<List<Part>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _PartPickerSheet(chatCtl: chatCtl),
+    );
+    if (selected != null && selected.isNotEmpty) {
+      chatCtl.loadPartsContext(selected);
+    }
   }
 
   Widget _buildUserMessage(String content, ThemeData theme) {
@@ -701,17 +1044,30 @@ class _AiChatPageState extends State<AiChatPage>
                   if (msg.content.isNotEmpty) const SizedBox(height: 8),
                 ],
                 if (msg.content.isNotEmpty)
-                  SelectionArea(
-                    child: MarkdownBody(
-                      data: msg.content,
-                      blockSyntaxes: [LatexBlockSyntax()],
-                      inlineSyntaxes: [LatexInlineSyntax(), TimestampSyntax()],
-                      builders: {
-                        'latex': LatexElementBuilder(),
-                        'timestamp': TimestampBuilder(
-                          onTap: _seekToTimestamp,
-                        ),
-                      },
+                  Builder(
+                    builder: (context) {
+                      final tracker = chatCtl.isMultiPart
+                          ? PartContextTracker(
+                              maxPartPage: chatCtl.maxPartPage,
+                              defaultPartPage: msg.defaultPartPage,
+                            )
+                          : null;
+                      return SelectionArea(
+                        child: MarkdownBody(
+                          data: msg.content,
+                          blockSyntaxes: [LatexBlockSyntax()],
+                          inlineSyntaxes: [
+                            LatexInlineSyntax(),
+                            TimestampSyntax(tracker: tracker),
+                            if (tracker != null)
+                              PartContextObserverSyntax(tracker),
+                          ],
+                          builders: {
+                            'latex': LatexElementBuilder(),
+                            'timestamp': TimestampBuilder(
+                              onTap: _seekToTimestamp,
+                            ),
+                          },
                       styleSheet: MarkdownStyleSheet(
                         p: TextStyle(
                           inherit: false,
@@ -842,6 +1198,8 @@ class _AiChatPageState extends State<AiChatPage>
                         ),
                       ),
                     ),
+                  );
+                    },
                   )
                 // 流已开始但尚无思考、也无正文时保留原有等待占位
                 else if (msg.isStreaming && !msg.hasReasoning)
@@ -896,9 +1254,50 @@ class _AiChatPageState extends State<AiChatPage>
     );
   }
 
-  void _seekToTimestamp(int seconds) {
+  String _formatSeekTime(int seconds) {
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:'
+          '${m.toString().padLeft(2, '0')}:'
+          '${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _seekToTimestamp(int seconds, {int? partPage}) async {
     try {
       final videoCtl = Get.find<VideoDetailController>(tag: widget.heroTag);
+      if (partPage != null && chatCtl.isMultiPart) {
+        final targetPart = chatCtl.findPartByPage(partPage);
+        if (targetPart == null) {
+          SmartDialog.showToast('未找到 P$partPage');
+          return;
+        }
+        if (targetPart.cid != null && targetPart.cid != videoCtl.cid.value) {
+          final partDuration = targetPart.duration;
+          if (partDuration != null && partDuration > 0 && seconds > partDuration) {
+            SmartDialog.showToast('时间戳超出 P$partPage 时长');
+            return;
+          }
+          final ugcIntroCtr = Get.find<UgcIntroController>(tag: widget.heroTag);
+          final ok = await ugcIntroCtr.onChangeEpisode(
+            targetPart,
+            manual: true,
+            seekTo: Duration(seconds: seconds),
+          );
+          if (ok) {
+            SmartDialog.showToast(
+              '已切换至 P$partPage 并跳转至 ${_formatSeekTime(seconds)}',
+            );
+          } else {
+            SmartDialog.showToast('切换分P失败');
+          }
+          return;
+        }
+      }
+
       final duration = videoCtl.plPlayerController.duration.value;
       if (duration > 0 && seconds > duration) {
         SmartDialog.showToast('时间戳超出视频时长');
@@ -980,44 +1379,11 @@ class _AiChatPageState extends State<AiChatPage>
   }
 }
 
-/// Matches timestamps like 00:12, 01:23:45 in any context.
-/// Avoids matching IP addresses (192.168.x.x:80) and URLs.
-class TimestampSyntax extends md.InlineSyntax {
-  TimestampSyntax()
-      : super(
-        r'(?<![.\d])(?:\[| ［|【|[\(])?(\d{1,2})[：:](\d{2})(?:[：:](\d{2}))?(?:\]| ［|】|[\)])?(?![.\d])',
-        );
-
-  @override
-  bool onMatch(md.InlineParser parser, Match match) {
-    final g1 = int.parse(match.group(1)!);
-    final g2 = int.parse(match.group(2)!);
-    final g3 = match.group(3) != null ? int.parse(match.group(3)!) : null;
-
-    // Validate: minutes/seconds must be 0-59
-    if (g2 > 59 || (g3 != null && g3 > 59)) return false;
-
-    int seconds;
-    if (g3 != null) {
-      // HH:MM:SS
-      seconds = g1 * 3600 + g2 * 60 + g3;
-    } else {
-      // MM:SS
-      seconds = g1 * 60 + g2;
-    }
-
-    final element = md.Element.text('timestamp', match.group(0)!);
-    element.attributes['seconds'] = '$seconds';
-    parser.addNode(element);
-    return true;
-  }
-}
-
 /// Renders timestamps as tappable colored text.
 class TimestampBuilder extends MarkdownElementBuilder {
   TimestampBuilder({required this.onTap});
 
-  final void Function(int seconds) onTap;
+  final void Function(int seconds, {int? partPage}) onTap;
 
   @override
   Widget visitElementAfterWithContext(
@@ -1027,14 +1393,471 @@ class TimestampBuilder extends MarkdownElementBuilder {
     TextStyle? parentStyle,
   ) {
     final seconds = int.tryParse(element.attributes['seconds'] ?? '') ?? 0;
+    final partPage = int.tryParse(element.attributes['part'] ?? '');
     final text = element.textContent;
     final style = (parentStyle ?? const TextStyle()).copyWith(
       color: Theme.of(context).colorScheme.primary,
     );
 
     return GestureDetector(
-      onTap: () => onTap(seconds),
+      onTap: () => onTap(seconds, partPage: partPage),
       child: Text(text, style: style),
+    );
+  }
+}
+
+/// 上下文条内的已载入分P胶囊，支持新入队时的轻量弹性缩放动效。
+class _LoadedPartChip extends StatelessWidget {
+  const _LoadedPartChip({
+    required this.item,
+    required this.isPlaying,
+    required this.animatePopIn,
+    required this.onTap,
+  });
+
+  final LoadedPartContext item;
+  final bool isPlaying;
+  final bool animatePopIn;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final chip = Material(
+      color: colorScheme.secondaryContainer,
+      shape: StadiumBorder(
+        side: isPlaying
+            ? BorderSide(
+                color: colorScheme.primary.withValues(alpha: 0.72),
+                width: 1.2,
+              )
+            : BorderSide.none,
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: SizedBox(
+          height: 26,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.check_rounded,
+                  size: 13,
+                  color: colorScheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  'P${item.page}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSecondaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (!animatePopIn) return chip;
+    return TweenAnimationBuilder<double>(
+      key: ValueKey('part_pop_${item.cid}'),
+      tween: Tween(begin: 0.78, end: 1.0),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutBack,
+      builder: (context, value, child) => Transform.scale(
+        scale: value,
+        child: Opacity(opacity: value.clamp(0.0, 1.0), child: child),
+      ),
+      child: chip,
+    );
+  }
+}
+
+/// 多P批量选择底部面板（限高 70%，只增不减）。
+class _PartPickerSheet extends StatefulWidget {
+  const _PartPickerSheet({required this.chatCtl});
+
+  final AiChatController chatCtl;
+
+  @override
+  State<_PartPickerSheet> createState() => _PartPickerSheetState();
+}
+
+class _PartPickerSheetState extends State<_PartPickerSheet> {
+  final Set<int> _selectedCids = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final cur = widget.chatCtl.currentPart;
+    if (cur?.cid != null && !widget.chatCtl.isPartLoaded(cur!.cid)) {
+      _selectedCids.add(cur.cid!);
+    }
+  }
+
+  String _formatDuration(int? seconds) {
+    if (seconds == null || seconds <= 0) return '';
+    final h = seconds ~/ 3600;
+    final m = (seconds % 3600) ~/ 60;
+    final s = seconds % 60;
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:'
+          '${m.toString().padLeft(2, '0')}:'
+          '${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final chatCtl = widget.chatCtl;
+    final parts = chatCtl.videoParts;
+    final curCid = chatCtl.currentCid;
+    final loadedByCid = {
+      for (final item in chatCtl.loadedParts) item.cid: item,
+    };
+    final unloadedParts = parts
+        .where((p) => p.cid != null && !loadedByCid.containsKey(p.cid))
+        .toList();
+    final allUnloadedSelected = unloadedParts.isNotEmpty &&
+        unloadedParts.every((p) => _selectedCids.contains(p.cid));
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.70;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Material(
+        color: colorScheme.surface,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 32,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '选择要载入上下文的分P',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '已载入 ${loadedByCid.length}/${parts.length} · 只增不减，清空请点「重置」',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.outline,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: colorScheme.outlineVariant),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 14, 4),
+              child: Row(
+                children: [
+                  Text(
+                    unloadedParts.isEmpty
+                        ? '全部分P均已载入'
+                        : '剩余 ${unloadedParts.length} 个分P可追加',
+                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                  ),
+                  const Spacer(),
+                  if (unloadedParts.isNotEmpty)
+                    Material(
+                      color: colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(99),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(99),
+                        onTap: () {
+                          setState(() {
+                            if (allUnloadedSelected) {
+                              _selectedCids.clear();
+                            } else {
+                              _selectedCids.addAll(
+                                unloadedParts.map((p) => p.cid!),
+                              );
+                            }
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          child: Text(
+                            allUnloadedSelected ? '取消全选' : '全选未载入',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                itemCount: parts.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final part = parts[index];
+                  final cid = part.cid;
+                  final page = chatCtl.partPageOf(part, index);
+                  final loadedCtx = cid != null ? loadedByCid[cid] : null;
+                  final isLoaded = loadedCtx != null;
+                  final isSelected = cid != null && _selectedCids.contains(cid);
+                  final isPlaying = cid != null && cid == curCid;
+                  final title = (part.part?.trim().isNotEmpty ?? false)
+                      ? part.part!.trim()
+                      : '第$page分P';
+                  final dur = _formatDuration(part.duration);
+
+                  return Material(
+                    color: isLoaded
+                        ? colorScheme.surfaceContainerLow
+                        : isSelected
+                            ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+                            : colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: isLoaded
+                            ? Colors.transparent
+                            : isSelected
+                                ? colorScheme.primary
+                                : colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: (isLoaded || cid == null)
+                          ? null
+                          : () {
+                              setState(() {
+                                if (!_selectedCids.remove(cid)) {
+                                  _selectedCids.add(cid);
+                                }
+                              });
+                            },
+                      child: Opacity(
+                        opacity: isLoaded ? 0.62 : 1.0,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 20,
+                                height: 20,
+                                decoration: BoxDecoration(
+                                  color: isLoaded
+                                      ? colorScheme.outline
+                                      : isSelected
+                                          ? colorScheme.primary
+                                          : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: isLoaded
+                                        ? colorScheme.outline
+                                        : isSelected
+                                            ? colorScheme.primary
+                                            : colorScheme.outline,
+                                    width: 1.6,
+                                  ),
+                                ),
+                                child: (isLoaded || isSelected)
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 14,
+                                        color: isLoaded
+                                            ? colorScheme.surface
+                                            : colorScheme.onPrimary,
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'P$page · $title',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: colorScheme.onSurface,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        if (dur.isNotEmpty)
+                                          Text(
+                                            dur,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: colorScheme.outline,
+                                            ),
+                                          ),
+                                        if (isPlaying)
+                                          _PartMiniTag(
+                                            label: '正在播放',
+                                            bg: colorScheme.primaryContainer,
+                                            fg: colorScheme.onPrimaryContainer,
+                                          ),
+                                        if (isLoaded)
+                                          _PartMiniTag(
+                                            label: '已载入',
+                                            bg: colorScheme
+                                                .surfaceContainerHighest,
+                                            fg: colorScheme.onSurfaceVariant,
+                                          ),
+                                        if (isLoaded && !loadedCtx.hasSubtitle)
+                                          _PartMiniTag(
+                                            label: '无字幕',
+                                            bg: colorScheme.errorContainer,
+                                            fg: colorScheme.onErrorContainer,
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Divider(height: 1, color: colorScheme.outlineVariant),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 14, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _selectedCids.isEmpty
+                            ? '勾选未载入的分P以批量追加'
+                            : '已勾选 ${_selectedCids.length} 个分P'
+                                '${_selectedCids.length >= 3 ? '（文本可能较长）' : ''}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _selectedCids.length >= 3
+                              ? colorScheme.primary
+                              : colorScheme.outline,
+                          fontWeight: _selectedCids.length >= 3
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      onPressed: _selectedCids.isEmpty
+                          ? null
+                          : () {
+                              final chosen = parts
+                                  .where(
+                                    (p) =>
+                                        p.cid != null &&
+                                        _selectedCids.contains(p.cid),
+                                  )
+                                  .toList();
+                              Navigator.of(context).pop(chosen);
+                            },
+                      child: Text(
+                        _selectedCids.isEmpty
+                            ? '载入已选'
+                            : '载入已选 (${_selectedCids.length})',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PartMiniTag extends StatelessWidget {
+  const _PartMiniTag({
+    required this.label,
+    required this.bg,
+    required this.fg,
+  });
+
+  final String label;
+  final Color bg;
+  final Color fg;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
     );
   }
 }
