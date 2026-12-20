@@ -105,6 +105,9 @@ class AiSettingController extends GetxController {
 
   void saveModel(String value) {
     model.value = value;
+    if (modelCtl.text != value) {
+      modelCtl.text = value;
+    }
     Pref.aiModel = value;
   }
 
