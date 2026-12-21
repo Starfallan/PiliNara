@@ -111,15 +111,15 @@ class LiveRoomController extends GetxController
   bool get canPopPage =>
       !plPlayerController.isFullScreen.value && !plPlayerController.isDesktopPip;
 
-  void startService({bool startDM = true}) {
+  void startService({bool startTrace = true, bool startDM = true}) {
     _startLiveTimeTimer();
-    _startLiveTraceTimer();
+    if (startTrace) _startLiveTraceTimer();
     if (startDM) startLiveMsgStream();
   }
 
-  void stopService({bool stopDM = true}) {
+  void stopService({bool stopTrace = true, bool stopDM = true}) {
     _stopLiveTimeTimer();
-    _stopLiveTraceTimer();
+    if (stopTrace) _stopLiveTraceTimer();
     if (stopDM) stopLiveMsgStream();
   }
 
