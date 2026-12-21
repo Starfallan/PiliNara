@@ -366,7 +366,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     } else {
       liveController
         ..danmakuController?.clear()
-        ..stopService()
+        ..stopService(stopTrace: false)
         ..isPlaying = plPlayerController.playerStatus.isPlaying;
     }
     super.didPushNext();
@@ -429,11 +429,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       if (!plPlayerController.showDanmaku) {
         liveController
           ..refreshMsgIfNeeded()
-          ..startService(startDM: false);
+          ..startService(startTrace: false, startDM: false);
         plPlayerController.showDanmaku = true;
       }
     } else if (state == .paused) {
-      liveController.stopService(stopDM: false);
+      liveController.stopService(stopTrace: false, stopDM: false);
       plPlayerController
         ..showDanmaku = false
         ..danmakuController?.clear();
@@ -1747,7 +1747,6 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
                 plPlayerController.danmakuController = e;
           },
           option: option,
-          size: widget.size,
         ),
       ),
     );

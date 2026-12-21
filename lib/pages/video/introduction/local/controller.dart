@@ -58,6 +58,9 @@ class LocalIntroController extends CommonIntroController {
   }
 
   @override
+  bool get hasEpisodes => list.length > 1;
+
+  @override
   void onInit() {
     super.onInit();
     videoDetail.value.title = videoDetailCtr.args['title'];

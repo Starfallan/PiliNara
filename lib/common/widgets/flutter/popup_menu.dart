@@ -426,15 +426,15 @@ class _CustomPopupMenuDividerState extends State<CustomPopupMenuDivider> {
 
 // dart format off
 class _PopupMenuDefaultsM3 extends PopupMenuThemeData {
-  _PopupMenuDefaultsM3(this.context)
-    : super(elevation: 3.0);
+  _PopupMenuDefaultsM3(this.context) : super(elevation: 3.0);
 
   final BuildContext context;
   late final ThemeData _theme = Theme.of(context);
   late final ColorScheme _colors = _theme.colorScheme;
   late final TextTheme _textTheme = _theme.textTheme;
 
-  @override WidgetStateProperty<TextStyle?>? get labelTextStyle {
+  @override
+  WidgetStateProperty<TextStyle?>? get labelTextStyle {
     return WidgetStateProperty.resolveWith((Set<WidgetState> states) {
       final TextStyle style = _textTheme.labelLarge!.copyWith(
         letterSpacing: 0.1,
