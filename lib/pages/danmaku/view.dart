@@ -262,6 +262,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
             }
           },
           option: option,
+          size: widget.size,
         ),
       ),
     );

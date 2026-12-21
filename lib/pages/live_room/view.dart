@@ -1747,6 +1747,7 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
                 plPlayerController.danmakuController = e;
           },
           option: option,
+          size: widget.size,
         ),
       ),
     );
