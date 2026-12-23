@@ -271,6 +271,67 @@ void main() {
         expected,
       );
     });
+
+    const edgeTypeALr =
+        'https://nqys06l.edge.mountaintoys.cn:4483/upgcxcode/08/52/44671895208/44671895208_qe1-1-30080.m4s'
+        '?e=sig&deadline=1798047847&trid=0000ebee&os=mcdn&sche=lr&uparams=e,deadline,trid,os&upsig=abc';
+    const edgeTypeARspull =
+        'https://b-baaaz.edge.mountaintoys.cn:4483/upgcxcode/08/52/44671895208/44671895208_qe1-1-30080.m4s'
+        '?e=sig&deadline=1798047847&trid=0000ebee&os=mcdn&sche=rspull&uparams=e,deadline,trid,os&upsig=abc';
+    const edgeTypeBV1Resource =
+        'https://xy120x222x159x49xy.edge.mountaintoys.cn:8082/v1/resource/upgcxcode/08/52/44671895208/44671895208_qe1-1-30280.m4s'
+        '?e=sig%3D&deadline=1798047847&os=mcdn&sche=rspull&sign=fccd03&traceid=tr123&uparams=e%2Cdeadline%2Ctrid%2Cos&upsig=def';
+    const missingTridUpgcxcode =
+        'https://xy120x222x159x49xy.edge.mountaintoys.cn:4483/upgcxcode/08/52/44671895208/44671895208_qe1-1-30280.m4s'
+        '?e=sig&deadline=1798047847&os=mcdn&uparams=e,deadline,trid,os&upsig=def';
+
+    test('replaces edge.mountaintoys.cn subdomain type A with builtin or custom host', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [edgeTypeALr],
+          defaultCDNService: CDNService.hw_08c,
+        ),
+        'https://upos-sz-mirror08c.bilivideo.com/upgcxcode/08/52/44671895208/44671895208_qe1-1-30080.m4s'
+        '?e=sig&deadline=1798047847&trid=0000ebee&os=mcdn&sche=lr&uparams=e,deadline,trid,os&upsig=abc',
+      );
+      expect(
+        VideoUtils.getCdnUrl(
+          [edgeTypeARspull],
+          defaultCDNService: CDNService.backupUrl,
+          customHost: 'cn-sh-ct-01-01.bilivideo.com',
+        ),
+        'https://cn-sh-ct-01-01.bilivideo.com/upgcxcode/08/52/44671895208/44671895208_qe1-1-30080.m4s'
+        '?e=sig&deadline=1798047847&trid=0000ebee&os=mcdn&sche=rspull&uparams=e,deadline,trid,os&upsig=abc',
+      );
+    });
+
+    test('skips v1/resource type B and selects later replaceable type A', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [edgeTypeBV1Resource, edgeTypeALr],
+          defaultCDNService: CDNService.hw_08c,
+        ),
+        'https://upos-sz-mirror08c.bilivideo.com/upgcxcode/08/52/44671895208/44671895208_qe1-1-30080.m4s'
+        '?e=sig&deadline=1798047847&trid=0000ebee&os=mcdn&sche=lr&uparams=e,deadline,trid,os&upsig=abc',
+      );
+    });
+
+    test('preserves v1/resource type B or missing-trid url when no replaceable candidate exists', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [edgeTypeBV1Resource],
+          defaultCDNService: CDNService.hw_08c,
+        ),
+        edgeTypeBV1Resource,
+      );
+      expect(
+        VideoUtils.getCdnUrl(
+          [missingTridUpgcxcode],
+          defaultCDNService: CDNService.hw_08c,
+        ),
+        missingTridUpgcxcode,
+      );
+    });
   });
 
   group('openFailureHint', () {

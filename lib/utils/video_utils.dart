@@ -30,6 +30,7 @@ abstract final class VideoUtils {
     '.bilivideo.cn',
     '.acgvideo.com',
     '.akamaized.net',
+    '.edge.mountaintoys.cn',
   ];
 
   // host 首段为 API/上报类前缀的域名不参与自定义节点替换
@@ -97,6 +98,27 @@ abstract final class VideoUtils {
   static String _replaceCdnHost(Uri uri, String host) =>
       uri.replace(scheme: 'https', host: host, port: 443).toString();
 
+  /// 仅允许标准 /upgcxcode/ 根路径且 uparams 声明参数完整的链接换到 UPOS；
+  /// /v1/resource/upgcxcode/... 等 MCDN 边缘专用路径或缺失签名参数（如 trid）
+  /// 换到 UPOS 必触发 403。
+  static bool _canReplaceAsUpos(Uri uri) {
+    if (!uri.path.startsWith('/upgcxcode/')) {
+      return false;
+    }
+    final uparams = uri.queryParameters['uparams'];
+    if (uparams != null && uparams.isNotEmpty) {
+      for (final rawKey in uparams.split(',')) {
+        final key = rawKey.trim();
+        if (key.isEmpty) continue;
+        final value = uri.queryParameters[key];
+        if (value == null || value.isEmpty) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /// [customHost] 显式指定自定义节点（节点测速用）；未传时按 [applyCustomCDN]
   /// 决定是否采用全局自定义节点。全局自定义生效时完全旁路枚举语义。
   static String getCdnUrl(
@@ -140,7 +162,9 @@ abstract final class VideoUtils {
         final uri = Uri.parse(url);
         if (uri.queryParameters['os'] == 'mcdn') {
           // upos-sz-mirrorcoso1.bilivideo.com os=mcdn
-          mcdnMirror ??= url;
+          if (_canReplaceAsUpos(uri)) {
+            mcdnMirror ??= url;
+          }
           continue;
         } else {
           if (customHost != null) {
@@ -158,9 +182,12 @@ abstract final class VideoUtils {
         continue;
       }
 
-      // upos-\w*-302.* & bcache & mcdn host but upgcxcode path
+      // upos-\w*-302.* & bcache & mcdn host with standard /upgcxcode/ path
       if (url.contains('/upgcxcode/')) {
-        mcdnUpgcxcode ??= url;
+        final uri = Uri.tryParse(url);
+        if (uri != null && _canReplaceAsUpos(uri)) {
+          mcdnUpgcxcode ??= url;
+        }
         continue;
       }
 
