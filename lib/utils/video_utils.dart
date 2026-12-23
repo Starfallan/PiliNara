@@ -75,6 +75,28 @@ abstract final class VideoUtils {
     return CdnNodeStore.labelOf(host) ?? '自定义：$host';
   }
 
+  /// 播放器打开链接失败时的提示文案与展示时长
+  static (String message, Duration displayTime) openFailureHint() {
+    final customHost = customCDNUrl;
+    if (customHost != null) {
+      return (
+        '视频链接打开失败，重试中\n当前自定义CDN节点：$customHost，持续失败可尝试更换或清除',
+        const Duration(milliseconds: 3000),
+      );
+    }
+    if (cdnService != CDNService.baseUrl) {
+      return (
+        '视频链接打开失败，重试中\n当前CDN：${cdnService.desc}，持续失败可尝试切换',
+        const Duration(milliseconds: 3000),
+      );
+    }
+    return ('视频链接打开失败，重试中', const Duration(milliseconds: 500));
+  }
+
+  /// 替换 CDN host 时统一规范为 HTTPS 默认端口，清除 MCDN/PCDN 携带的非标端口与 http 协议
+  static String _replaceCdnHost(Uri uri, String host) =>
+      uri.replace(scheme: 'https', host: host, port: 443).toString();
+
   /// [customHost] 显式指定自定义节点（节点测速用）；未传时按 [applyCustomCDN]
   /// 决定是否采用全局自定义节点。全局自定义生效时完全旁路枚举语义。
   static String getCdnUrl(
@@ -86,7 +108,8 @@ abstract final class VideoUtils {
   }) {
     defaultCDNService ??= cdnService;
     customHost ??= applyCustomCDN ? customCDNUrl : null;
-    if (isAudio && disableAudioCDN) {
+    final skipAudioCdn = isAudio && disableAudioCDN;
+    if (skipAudioCdn) {
       customHost = null;
     }
 
@@ -94,8 +117,9 @@ abstract final class VideoUtils {
       return urls.first;
     }
 
-    if (defaultCDNService == CDNService.akamai &&
-        !(isAudio && disableAudioCDN)) {
+    if (customHost == null &&
+        defaultCDNService == CDNService.akamai &&
+        !skipAudioCdn) {
       // Akamai URLs have their own signature (e.g. hdnts). Replacing another
       // CDN's host preserves the wrong signature and results in HTTP 403.
       // Keep the API-provided URL intact, including its encoded query string.
@@ -106,6 +130,7 @@ abstract final class VideoUtils {
     }
 
     String? mcdnTf;
+    String? mcdnMirror;
     String? mcdnUpgcxcode;
 
     String last = '';
@@ -115,27 +140,27 @@ abstract final class VideoUtils {
         final uri = Uri.parse(url);
         if (uri.queryParameters['os'] == 'mcdn') {
           // upos-sz-mirrorcoso1.bilivideo.com os=mcdn
-          mcdnUpgcxcode = url;
+          mcdnMirror ??= url;
+          continue;
         } else {
           if (customHost != null) {
-            return uri.replace(host: customHost).toString();
+            return _replaceCdnHost(uri, customHost);
           }
-          if (defaultCDNService == CDNService.backupUrl ||
-              (isAudio && disableAudioCDN)) {
+          if (defaultCDNService == CDNService.backupUrl || skipAudioCdn) {
             return url;
           }
-          return uri.replace(host: defaultCDNService.host).toString();
+          return _replaceCdnHost(uri, defaultCDNService.host!);
         }
       }
 
       if (_mCdnTfRegex.hasMatch(url)) {
-        mcdnTf = url;
+        mcdnTf ??= url;
         continue;
       }
 
       // upos-\w*-302.* & bcache & mcdn host but upgcxcode path
       if (url.contains('/upgcxcode/')) {
-        mcdnUpgcxcode = url;
+        mcdnUpgcxcode ??= url;
         continue;
       }
 
@@ -156,14 +181,19 @@ abstract final class VideoUtils {
       }
     }
 
-    if (mcdnUpgcxcode != null) {
-      final uri = Uri.parse(mcdnUpgcxcode);
-      if (customHost != null && _isReplaceableMediaHost(uri.host)) {
-        return uri.replace(host: customHost).toString();
+    final fallbackUpgcxcode = mcdnMirror ?? mcdnUpgcxcode;
+    if (fallbackUpgcxcode != null) {
+      if (skipAudioCdn) {
+        return fallbackUpgcxcode;
       }
-      return uri
-          .replace(host: defaultCDNService.host ?? CDNService.ali.host)
-          .toString();
+      final uri = Uri.parse(fallbackUpgcxcode);
+      if (customHost != null && _isReplaceableMediaHost(uri.host)) {
+        return _replaceCdnHost(uri, customHost);
+      }
+      return _replaceCdnHost(
+        uri,
+        defaultCDNService.host ?? CDNService.ali.host!,
+      );
     }
     return mcdnTf == null
         ? last

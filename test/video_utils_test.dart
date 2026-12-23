@@ -160,5 +160,142 @@ void main() {
         mirrorUrl,
       );
     });
+
+    test('custom host bypasses akamai enum semantics', () {
+      VideoUtils.cdnService = CDNService.akamai;
+      VideoUtils.customCDNUrl = 'custom.cdn.test';
+      const akamaiUrl =
+          'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/12/34/video.m4s?os=akam';
+      expect(
+        VideoUtils.getCdnUrl([mirrorUrl, akamaiUrl]),
+        'https://custom.cdn.test/upgcxcode/12/34/video.m4s?e=1',
+      );
+      VideoUtils.customCDNUrl = null;
+      expect(
+        VideoUtils.getCdnUrl(
+          [mirrorUrl, akamaiUrl],
+          customHost: 'probe.cdn.test',
+        ),
+        'https://probe.cdn.test/upgcxcode/12/34/video.m4s?e=1',
+      );
+    });
+  });
+
+  group('getCdnUrl mcdn port and fallback handling', () {
+    const mcdnPortUrl =
+        'https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali';
+    const httpMcdnPortUrl =
+        'http://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali';
+    const mcdnMirrorUrl =
+        'https://upos-sz-mirrorcoso1.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=cos';
+    const ipMcdnPortUrl =
+        'https://114.114.114.114:4483/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn';
+
+    test('strips non-standard port when replacing mcdn with builtin mirror', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnPortUrl],
+          defaultCDNService: CDNService.alib,
+        ),
+        'https://upos-sz-mirroralib.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali',
+      );
+    });
+
+    test('strips non-standard port when backupUrl falls back to ali', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnPortUrl],
+          defaultCDNService: CDNService.backupUrl,
+        ),
+        'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali',
+      );
+    });
+
+    test('strips non-standard port when replacing mcdn with custom host', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnPortUrl],
+          defaultCDNService: CDNService.backupUrl,
+          customHost: 'cn-sh-ct-01-01.bilivideo.com',
+        ),
+        'https://cn-sh-ct-01-01.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali',
+      );
+    });
+
+    test('normalizes http scheme and port to https default port', () {
+      expect(
+        VideoUtils.getCdnUrl(
+          [httpMcdnPortUrl],
+          defaultCDNService: CDNService.alib,
+        ),
+        'https://upos-sz-mirroralib.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=ali',
+      );
+      expect(
+        VideoUtils.getCdnUrl(
+          [ipMcdnPortUrl],
+          defaultCDNService: CDNService.alib,
+          customHost: 'cn-sh-ct-01-01.bilivideo.com',
+        ),
+        'https://upos-sz-mirroralib.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn',
+      );
+    });
+
+    test('disableAudioCDN preserves original mcdn url including port', () {
+      VideoUtils.disableAudioCDN = true;
+      VideoUtils.customCDNUrl = 'cn-sh-ct-01-01.bilivideo.com';
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnPortUrl],
+          defaultCDNService: CDNService.alib,
+          isAudio: true,
+        ),
+        mcdnPortUrl,
+      );
+    });
+
+    test('prefers mirror os=mcdn candidate regardless of order', () {
+      const expected =
+          'https://upos-sz-mirroralib.bilivideo.com/upgcxcode/72/61/44695816172/44695816172-1-30280.m4s?os=mcdn&og=cos';
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnMirrorUrl, mcdnPortUrl],
+          defaultCDNService: CDNService.alib,
+        ),
+        expected,
+      );
+      expect(
+        VideoUtils.getCdnUrl(
+          [mcdnPortUrl, mcdnMirrorUrl],
+          defaultCDNService: CDNService.alib,
+        ),
+        expected,
+      );
+    });
+  });
+
+  group('openFailureHint', () {
+    test('reports custom host when set', () {
+      VideoUtils.cdnService = CDNService.alib;
+      VideoUtils.customCDNUrl = 'cn-sh-ct-01-01.bilivideo.com';
+      final (msg, duration) = VideoUtils.openFailureHint();
+      expect(msg, contains('cn-sh-ct-01-01.bilivideo.com'));
+      expect(duration, const Duration(milliseconds: 3000));
+    });
+
+    test('reports builtin non-baseUrl cdn service', () {
+      VideoUtils.cdnService = CDNService.alib;
+      VideoUtils.customCDNUrl = null;
+      final (msg, duration) = VideoUtils.openFailureHint();
+      expect(msg, contains(CDNService.alib.desc));
+      expect(duration, const Duration(milliseconds: 3000));
+    });
+
+    test('keeps brief generic hint for baseUrl', () {
+      VideoUtils.cdnService = CDNService.baseUrl;
+      VideoUtils.customCDNUrl = null;
+      final (msg, duration) = VideoUtils.openFailureHint();
+      expect(msg, '视频链接打开失败，重试中');
+      expect(duration, const Duration(milliseconds: 500));
+    });
   });
 }

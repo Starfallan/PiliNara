@@ -1561,14 +1561,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
               //   debugPrint("_buffered.value: ${_buffered.value}");
               // }
               if (isBuffering.value && buffered.value == 0) {
-                final customHost = VideoUtils.customCDNUrl;
+                final (message, displayTime) = VideoUtils.openFailureHint();
                 SmartDialog.showToast(
-                  customHost == null
-                      ? '视频链接打开失败，重试中'
-                      : '视频链接打开失败，重试中\n当前自定义CDN节点：$customHost，持续失败可尝试更换或清除',
-                  displayTime: customHost == null
-                      ? const Duration(milliseconds: 500)
-                      : const Duration(milliseconds: 3000),
+                  message,
+                  displayTime: displayTime,
                 );
                 refreshPlayer();
               }
