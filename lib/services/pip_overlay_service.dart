@@ -3,7 +3,9 @@ import 'dart:io' show Platform;
 import 'dart:math' show max, min;
 
 import 'package:PiliPlus/common/widgets/pip_control_button.dart';
+import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/services/logger.dart';
@@ -77,6 +79,7 @@ class PipOverlayService {
 
   static VoidCallback? _onCloseCallback;
   static VoidCallback? _onTapToReturnCallback;
+  static int _sessionToken = 0;
 
   static void onTapToReturn() {
     final callback = _onTapToReturnCallback;
@@ -91,6 +94,32 @@ class PipOverlayService {
   static String? _savedVideoContextKey;
   static String? get savedVideoContextKey => _savedVideoContextKey;
   static final Map<String, dynamic> _savedControllers = {};
+
+  /// 当前小窗是否来自 Pop 收起（原视频页已离开路由栈，小窗独立持有其 +1 播放器引用计数）。
+  /// Push 收起时原视频页仍在路由栈内自行持有计数，此标志为 false。
+  static bool _isFromPop = false;
+  static bool get isFromPop => _isFromPop;
+
+  /// 消费并返回 [isFromPop]：恢复页接管小窗所有权时调用，防止恢复飞行期间
+  /// 被其他页面抢占时重复 dispose 播放器引用计数。
+  static bool consumeFromPop() {
+    final value = _isFromPop;
+    _isFromPop = false;
+    return value;
+  }
+
+  /// 当前小窗是否属于指定视频控制器（避免其他无关视频页 dispose 时误判自己正在小窗）。
+  static bool isCurrentOwner(Object controller) =>
+      isInPipMode && identical(_savedController, controller);
+
+  /// 当 Push 收起产生小窗的原视频页被强行移出路由栈（如 Get.offAll）时，
+  /// 将该页面原本持有的 +1 播放器引用计数正式转交给当前活跃小窗，
+  /// 避免后续小窗关闭或被抢占时漏掉 dispose。
+  static void adoptDetachedOwnerRef(Object controller) {
+    if (isCurrentOwner(controller)) {
+      _isFromPop = true;
+    }
+  }
 
   static bool isVideoLikeRoute(String route) {
     return route.startsWith('/video') || route.startsWith('/liveRoom');
@@ -149,6 +178,47 @@ class PipOverlayService {
     } catch (_) {}
   }
 
+  /// 同步复位保活标志并停止所有不触碰 Rx 的定时器/流监听（可在 build/initState 阶段安全调用）。
+  static void _resetAndStopControllerTimers(
+    dynamic savedController,
+    Iterable<dynamic> additionalControllers,
+  ) {
+    if (savedController is VideoDetailController) {
+      savedController
+        ..isEnteringPip = false
+        ..cancelBlockListener()
+        ..stopSkipTimer();
+    }
+    for (final controller in additionalControllers) {
+      _setEnteringPipFlag(controller, false);
+      if (controller is CommonIntroController) {
+        controller.cancelTimer();
+      }
+    }
+  }
+
+  /// 退休已由 GetX 注销（isClosed == true）的旧页面 controller：
+  /// 路由 pop 进小窗时 onClose 因 isEnteringPip 跳过了清理，小窗关闭或被抢占后
+  /// 在 overlay 移除且脱离 build 阶段后在此补执行完整资源释放。
+  /// 旧页面仍在路由栈内（isClosed == false）时绝不销毁，避免破坏其 Tab/ScrollController。
+  static void _scheduleDisposeRetiredControllers(
+    dynamic savedController,
+    List<dynamic> additionalControllers,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final controller in additionalControllers) {
+        if (controller is CommonIntroController && controller.isClosed) {
+          controller.disposeAfterPip();
+        } else if (controller is VideoReplyController && controller.isClosed) {
+          controller.disposeAfterPip();
+        }
+      }
+      if (savedController is VideoDetailController && savedController.isClosed) {
+        savedController.disposeAfterPip();
+      }
+    });
+  }
+
   static void _setSystemAutoPipEnabled(
     PlPlayerController? plPlayerController,
     bool enabled,
@@ -170,6 +240,33 @@ class PipOverlayService {
     }
   }
 
+  /// 在旧小窗让出共享播放器之前，同步采集最新播放位置并保存离线进度/上报心跳。
+  /// 必须在新内容接管共享单例前执行（不能等延迟回调或 post-frame），
+  /// 否则旧页面 positionListener 已解绑且共享播放器可能已被新视频/直播覆盖。
+  static void _snapshotSavedVideoProgress({
+    required VideoDetailController controller,
+    required PlPlayerController? player,
+  }) {
+    if (player == null) return;
+    final isSameSource =
+        !player.isLive &&
+        player.isCurrentVideoSource(
+          bvid: controller.bvid,
+          cid: controller.cid.value,
+        );
+    if (isSameSource) {
+      controller.playedTime = Duration(
+        milliseconds: player.positionInMilliseconds,
+      );
+      if (controller.isFileSource) {
+        controller.cacheLocalProgress();
+      }
+      controller.makeHeartBeat();
+    } else if (controller.isFileSource && controller.playedTime != null) {
+      controller.cacheLocalProgress();
+    }
+  }
+
   // 释放小窗持有的旧视频页 owner。只能由 stopPip 在清空静态引用前捕获参数后
   // 调用（releaseSavedOwner 标志），避免调用方在 stopPip 之后读取已清空的引用
   // 导致释放静默失效。
@@ -181,17 +278,27 @@ class PipOverlayService {
     required VideoDetailController controller,
     required PlPlayerController? player,
     required bool disposePlayer,
+    bool progressAlreadySaved = false,
   }) {
     controller
       ..isEnteringPip = false
       ..cancelBlockListener();
 
     if (player != null) {
-      controller.makeHeartBeat();
+      if (!progressAlreadySaved) {
+        _snapshotSavedVideoProgress(
+          controller: controller,
+          player: player,
+        );
+      }
       if (disposePlayer) {
         videoPlayerServiceHandler?.onVideoDetailDispose(controller.heroTag);
         player.dispose();
-      } else {
+      } else if (!player.isLive &&
+          player.isCurrentVideoSource(
+            bvid: controller.bvid,
+            cid: controller.cid.value,
+          )) {
         player.pause();
       }
     }
@@ -258,12 +365,14 @@ class PipOverlayService {
     dynamic controller,
     Map<String, dynamic>? additionalControllers,
     Rect? sourceRect,
+    bool fromPop = false,
   }) {
     if (isInPipMode) {
       return;
     }
 
     isInPipMode = true;
+    _isFromPop = fromPop;
     // 收起动画:从页面播放器矩形缩至小窗;sourceRect 为空(量取失败的
     // 兜底路径)时直接以活跃态出现
     transition.beginEnter(sourceRect: sourceRect);
@@ -281,8 +390,10 @@ class PipOverlayService {
       _savedControllers.addAll(additionalControllers);
     }
 
-    _overlayEntry = OverlayEntry(
+    final sessionToken = ++_sessionToken;
+    final overlayEntry = _overlayEntry = OverlayEntry(
       builder: (context) => PipWidget(
+        sessionToken: sessionToken,
         videoPlayerBuilder: videoPlayerBuilder,
         onClose: () {
           stopPip(callOnClose: true, immediate: true);
@@ -300,9 +411,12 @@ class PipOverlayService {
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isInPipMode || !identical(_overlayEntry, overlayEntry)) {
+        return;
+      }
       try {
         final overlayContext = Get.overlayContext ?? context;
-        Overlay.of(overlayContext).insert(_overlayEntry!);
+        Overlay.of(overlayContext).insert(overlayEntry);
 
         // 允许应用内小窗继续使用 Auto-PiP 手势
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -313,14 +427,32 @@ class PipOverlayService {
         if (kDebugMode) {
           debugPrint('Error inserting pip overlay: $e');
         }
+        final failedController = _savedController;
+        final failedPlayer = _savedPlayerController;
+        final failedFromPop = _isFromPop;
+        final failedAdditional = _savedControllers.values.toList(
+          growable: false,
+        );
+        _resetAndStopControllerTimers(failedController, failedAdditional);
         _setSystemAutoPipEnabled(plPlayerController, false);
         isInPipMode = false;
+        _isFromPop = false;
         transition.reset();
+        _onCloseCallback = null;
+        _onTapToReturnCallback = null;
         _overlayEntry = null;
         _savedController = null;
         _savedPlayerController = null;
         _savedVideoContextKey = null;
         _savedControllers.clear();
+        if (failedController is VideoDetailController) {
+          _releaseSavedVideoOwner(
+            controller: failedController,
+            player: failedPlayer,
+            disposePlayer: failedFromPop,
+          );
+        }
+        _scheduleDisposeRetiredControllers(failedController, failedAdditional);
       }
     });
   }
@@ -353,6 +485,7 @@ class PipOverlayService {
     }
 
     isInPipMode = false;
+    _isFromPop = false;
     // 瞬时关闭(X 关闭已在窗体侧播完淡出、被其他视频抢占、握手 finalize 等)
     // 一律复位相位机;若页面此后才上报 attach,协调器会立即回调防止其
     // 停留在透明占位
@@ -368,6 +501,13 @@ class PipOverlayService {
     final playerController = _savedPlayerController;
     // 静态引用即将被清空，释放 owner 所需的引用必须在此捕获
     final ownerToRelease = releaseSavedOwner ? _savedController : null;
+    if (ownerToRelease is VideoDetailController) {
+      // 在新页面初始化共享播放器之前同步采集当前位置并落盘离线进度/上报心跳
+      _snapshotSavedVideoProgress(
+        controller: ownerToRelease,
+        player: playerController,
+      );
+    }
     _onCloseCallback = null;
     _onTapToReturnCallback = null;
 
@@ -379,17 +519,14 @@ class PipOverlayService {
       );
     }
 
-    // 旧 controller 仍在路由栈内时，不能完整 onClose：
-    // TabController/ScrollController 仍会被旧页面再次使用。
-    // 若 controller 已由 GetX 关闭，页面已离栈，此时再执行完整清理。
-    if (shouldResetState && _savedController is VideoDetailController) {
-      final ctrl = _savedController as VideoDetailController;
-      ctrl.isEnteringPip = false;
-      ctrl.cancelBlockListener();
-      if (ctrl.isClosed) {}
-      for (final controller in _savedControllers.values) {
-        _setEnteringPipFlag(controller, false);
-      }
+    // 同步停止定时器与监听，并捕获待退休控制器引用；完整资源释放（可能触碰 Rx）
+    // 延后到 overlay 移除且脱离 build 阶段后执行，且仅针对已由 GetX 关闭（离栈）的实例。
+    final retiredController = shouldResetState ? _savedController : null;
+    final retiredAdditional = shouldResetState
+        ? _savedControllers.values.toList(growable: false)
+        : const <dynamic>[];
+    if (shouldResetState) {
+      _resetAndStopControllerTimers(retiredController, retiredAdditional);
     }
 
     _savedController = null;
@@ -419,9 +556,11 @@ class PipOverlayService {
 
     void removeAndCallback() {
       try {
-        overlayToRemove?.remove();
-        if (kDebugMode) {
-          debugPrint('[PiP] Overlay entry removed successfully');
+        if (overlayToRemove != null && overlayToRemove.mounted) {
+          overlayToRemove.remove();
+          if (kDebugMode) {
+            debugPrint('[PiP] Overlay entry removed successfully');
+          }
         }
       } catch (e) {
         if (kDebugMode) {
@@ -434,9 +573,17 @@ class PipOverlayService {
           controller: ownerToRelease,
           player: playerController,
           disposePlayer: disposeSavedOwnerPlayer,
+          progressAlreadySaved: true,
         );
       }
       closeCallback?.call();
+      if (shouldResetState &&
+          (retiredController != null || retiredAdditional.isNotEmpty)) {
+        _scheduleDisposeRetiredControllers(
+          retiredController,
+          retiredAdditional,
+        );
+      }
     }
 
     if (immediate) {
@@ -448,6 +595,7 @@ class PipOverlayService {
 }
 
 class PipWidget extends StatefulWidget {
+  final int sessionToken;
   final Widget Function(bool isNative, double width, double height)
   videoPlayerBuilder;
   final VoidCallback onClose;
@@ -455,6 +603,7 @@ class PipWidget extends StatefulWidget {
 
   const PipWidget({
     super.key,
+    this.sessionToken = 0,
     required this.videoPlayerBuilder,
     required this.onClose,
     required this.onTapToReturn,
@@ -581,7 +730,8 @@ class _PipWidgetState extends State<PipWidget>
     _closeCtr.dispose();
     _hideTimer?.cancel();
     _wheelResizeTimer?.cancel();
-    if (PipOverlayService._overlayEntry != null) {
+    if (PipOverlayService._sessionToken == widget.sessionToken &&
+        PipOverlayService._overlayEntry != null) {
       PipOverlayService._onCloseCallback = null;
       PipOverlayService._onTapToReturnCallback = null;
     }
