@@ -57,9 +57,6 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   late final Rx<RelationData> followStatus = Rx(RelationData());
   late final RxMap staffRelations = {}.obs;
 
-  // 是否正在进入应用内小窗
-  bool isEnteringPip = false;
-
   // 是否点踩
   final RxBool hasDislike = false.obs;
 
@@ -109,13 +106,12 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   Future<void> queryVideoIntro() async {
     queryVideoTags();
     final res = await VideoHttp.videoIntro(bvid: bvid);
+    if (isClosed) return;
     if (res case Success(:final response)) {
       if (response.redirectUrl != null &&
           videoDetailCtr.epId == null &&
           videoDetailCtr.seasonId == null) {
-        if (!isClosed) {
-          PageUtils.viewPgcFromUri(response.redirectUrl!, off: true);
-        }
+        PageUtils.viewPgcFromUri(response.redirectUrl!, off: true);
         return;
       }
       videoPlayerServiceHandler?.onVideoDetailChange(
@@ -464,14 +460,17 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
   // 查询关注状态
   Future<void> queryFollowStatus() async {
+    if (isClosed) return;
     final videoDetail = this.videoDetail.value;
     if (videoDetail.owner == null || videoDetail.staff?.isNotEmpty == true) {
       return;
     }
     final res = await UserHttp.userRelation(videoDetail.owner!.mid!);
-    if (res case Success(:final response)) {
-      if (response.special == 1) response.attribute = -10;
-      followStatus.value = response;
+    if (!isClosed) {
+      if (res case Success(:final response)) {
+        if (response.special == 1) response.attribute = -10;
+        followStatus.value = response;
+      }
     }
   }
 
@@ -636,14 +635,17 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   }
 
   @override
+  void disposeIntroResources() {
+    indexNotifier.dispose();
+  }
+
+  @override
   void onClose() {
     if (kDebugMode) {
       logger.i(
         '[UgcIntroController] onClose() called, isEnteringPip: $isEnteringPip',
       );
     }
-    if (isEnteringPip) return;
-    indexNotifier.dispose();
     super.onClose();
   }
 

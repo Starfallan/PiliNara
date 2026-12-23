@@ -232,9 +232,22 @@ class PipTransitionCoordinator extends ChangeNotifier {
 
   /// 小窗被瞬时关闭(X 关闭、被其他视频抢占等)时由 stopPip 调用
   void reset() {
+    final pendingPageReady = _onRestorePageReady;
     _cancelRestoreHandshake();
     _sourceRect = null;
     _phase = PipPhase.hidden;
+    if (pendingPageReady != null) {
+      // 恢复页已上报 attach 但动画未播完就被外部抢占/关闭：仍需唤醒其 onCompleted，
+      // 避免恢复页的 _pipRestoreInFlight 永久卡死在透明占位状态。
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        SchedulerBinding.instance.addPostFrameCallback(
+          (_) => pendingPageReady(),
+        );
+      } else {
+        pendingPageReady();
+      }
+    }
     _notify();
   }
 

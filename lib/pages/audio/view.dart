@@ -104,8 +104,8 @@ class _AudioPageState extends State<AudioPage> {
         callOnClose: false,
         immediate: true,
         releaseSavedOwner: true,
-        // 小窗 owner 的视频页仍在栈内时只暂停不 dispose，避免破坏其计数
-        disposeSavedOwnerPlayer: VideoStackManager.getCount() == 0,
+        // 仅 Pop 收起时小窗独立持有播放器计数；Push 收起时原页仍在栈内，只暂停不 dispose
+        disposeSavedOwnerPlayer: PipOverlayService.isFromPop,
       );
     }
     if (LivePipOverlayService.isInPipMode) {

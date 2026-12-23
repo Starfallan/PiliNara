@@ -58,9 +58,6 @@ class PgcIntroController extends CommonIntroController {
 
   ScrollController? seasonController;
 
-  // 是否正在进入应用内小窗
-  bool isEnteringPip = false;
-
   @override
   (Object, int) get getFavRidType => (epId, 24);
 
@@ -111,15 +108,18 @@ class PgcIntroController extends CommonIntroController {
   }
 
   @override
+  void disposeIntroResources() {
+    seasonController?.dispose();
+    seasonController = null;
+  }
+
+  @override
   void onClose() {
     if (kDebugMode) {
       logger.i(
         '[PgcIntroController] onClose() called, isEnteringPip: $isEnteringPip',
       );
     }
-    if (isEnteringPip) return;
-    seasonController?.dispose();
-    seasonController = null;
     super.onClose();
   }
 

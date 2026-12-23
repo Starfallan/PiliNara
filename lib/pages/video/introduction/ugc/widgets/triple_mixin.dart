@@ -120,6 +120,7 @@ mixin TripleMixin on GetxController, TickerProvider {
   void onClose() {
     _cancelTimer();
     _tripleAnimCtr?.dispose();
+    _tripleAnimCtr = null;
     super.onClose();
   }
 }

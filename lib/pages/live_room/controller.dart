@@ -123,9 +123,29 @@ class LiveRoomController extends GetxController
     if (stopDM) stopLiveMsgStream();
   }
 
+  late final PlayerInitCallback _needsPlayerInitCallback =
+      _handleNeedsPlayerInit;
+
+  Future<void> _handleNeedsPlayerInit() => queryLiveUrl();
+
+  /// 绑定或恢复播放器单例的重初始化兜底回调（供自动只听与直播恢复使用）。
+  void bindNeedsPlayerInit() {
+    plPlayerController.onNeedsPlayerInit = _needsPlayerInitCallback;
+  }
+
+  void _unbindNeedsPlayerInitIfOwned() {
+    if (identical(
+      plPlayerController.onNeedsPlayerInit,
+      _needsPlayerInitCallback,
+    )) {
+      plPlayerController.onNeedsPlayerInit = null;
+    }
+  }
+
   /// 退休小窗保活的旧直播 controller：清理定时器、弹幕流、点赞防抖与粉丝牌 controller
   void disposeAfterPip() {
     isInPipMode.value = false;
+    _unbindNeedsPlayerInitIfOwned();
     stopService();
     _stopLiveLikeTimer();
     danmakuController = null;
@@ -135,7 +155,7 @@ class LiveRoomController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    plPlayerController.onNeedsPlayerInit = () => queryLiveUrl();
+    bindNeedsPlayerInit();
 
     // 从参数中提取 roomId（支持 int 或 Map 格式）
     final args = Get.arguments;
@@ -482,8 +502,8 @@ class LiveRoomController extends GetxController
 
   @override
   void onClose() {
-    plPlayerController.onNeedsPlayerInit = null;
     if (!isInPipMode.value) {
+      _unbindNeedsPlayerInitIfOwned();
       stopService();
     }
     super.onClose();

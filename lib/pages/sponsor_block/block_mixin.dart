@@ -347,7 +347,7 @@ mixin BlockMixin on GetxController {
         try {
           listData.removeAt(index);
           if (listData.isEmpty) {
-            _stopSkipTimer();
+            stopSkipTimer();
           }
           listKey.currentState?.removeItem(
             index,
@@ -361,7 +361,7 @@ mixin BlockMixin on GetxController {
   Widget buildItem(Object item, Animation<double> animation) =>
       throw UnimplementedError();
 
-  void _stopSkipTimer() {
+  void stopSkipTimer() {
     if (_skipTimer != null) {
       _skipTimer!.cancel();
       _skipTimer = null;
@@ -669,7 +669,7 @@ mixin BlockMixin on GetxController {
 
   @override
   void onClose() {
-    _stopSkipTimer();
+    stopSkipTimer();
     if (blockConfig.enableBlock) {
       resetBlock();
     }

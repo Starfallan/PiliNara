@@ -39,6 +39,23 @@ class VideoReplyController extends ReplyController<MainListReply>
 
   // 是否正在进入应用内小窗
   bool isEnteringPip = false;
+  bool _resourcesDisposed = false;
+  int _pendingStaleRouteDeletes = 0;
+
+  /// Pop 收起动画未结束即被新页面复用时，标记即将到达的旧路由延迟删除。
+  void expectStaleRouteDelete() {
+    _pendingStaleRouteDeletes++;
+  }
+
+  /// 退休小窗保活的旧评论 controller：路由 pop 时 onClose 因 isEnteringPip
+  /// 跳过了清理，小窗关闭或被抢占后在此补执行资源释放。
+  void disposeAfterPip() {
+    isEnteringPip = false;
+    _pendingStaleRouteDeletes = 0;
+    if (_resourcesDisposed) return;
+    _resourcesDisposed = true;
+    super.onClose();
+  }
 
   MentionItem? get mentionItem {
     if (videoCtr.isUgc) {
@@ -101,9 +118,15 @@ class VideoReplyController extends ReplyController<MainListReply>
         '[PiliNara] VideoReplyController onClose called, isEnteringPip: $isEnteringPip',
       );
     }
-    if (isEnteringPip) {
+    if (_pendingStaleRouteDeletes > 0) {
+      _pendingStaleRouteDeletes--;
+      $reopenLifeCycle();
       return;
     }
+    if (isEnteringPip || _resourcesDisposed) {
+      return;
+    }
+    _resourcesDisposed = true;
     super.onClose();
   }
 }
