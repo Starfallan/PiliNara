@@ -278,6 +278,7 @@ class PipOverlayService {
     required VideoDetailController controller,
     required PlPlayerController? player,
     required bool disposePlayer,
+    bool immediate = true,
     bool progressAlreadySaved = false,
   }) {
     controller
@@ -291,14 +292,23 @@ class PipOverlayService {
           player: player,
         );
       }
+      final bool isSameVideoOwner =
+          !player.isLive &&
+          (immediate ||
+              player.matchesVideoSource(
+                bvid: controller.bvid,
+                cid: controller.cid.value,
+              ));
       if (disposePlayer) {
         videoPlayerServiceHandler?.onVideoDetailDispose(controller.heroTag);
         player.dispose();
-      } else if (!player.isLive &&
-          player.isCurrentVideoSource(
-            bvid: controller.bvid,
-            cid: controller.cid.value,
-          )) {
+        // 当仍有其他驻栈页持有引用（_playerCount > 1）时，dispose() 仅递减计数
+        // 并提前返回，不会销毁底层播放器；若仍属旧视频源，必须显式 pause()，
+        // 避免新视频关闭自动播放未抢占播放器时旧声音残留后台。
+        if (isSameVideoOwner && player.videoPlayerController != null) {
+          player.pause();
+        }
+      } else if (isSameVideoOwner) {
         player.pause();
       }
     }
@@ -450,6 +460,7 @@ class PipOverlayService {
             controller: failedController,
             player: failedPlayer,
             disposePlayer: failedFromPop,
+            immediate: true,
           );
         }
         _scheduleDisposeRetiredControllers(failedController, failedAdditional);
@@ -573,6 +584,7 @@ class PipOverlayService {
           controller: ownerToRelease,
           player: playerController,
           disposePlayer: disposeSavedOwnerPlayer,
+          immediate: immediate,
           progressAlreadySaved: true,
         );
       }

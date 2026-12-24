@@ -56,6 +56,29 @@ class LivePipOverlayService {
   static dynamic _savedController;
   static PlPlayerController? _savedPlayerController;
 
+  /// 当前直播小窗是否来自 Pop 收起（原直播页已离开路由栈，小窗独立持有其 +1 播放器计数）。
+  /// Push 收起时原直播页仍在路由栈内自行持有计数，此标志为 false。
+  static bool _isFromPop = false;
+  static bool get isFromPop => _isFromPop;
+
+  /// 消费并返回 [isFromPop]：恢复或抢占直播小窗时调用，确保 +1 计数仅释放一次。
+  static bool consumeFromPop() {
+    final value = _isFromPop;
+    _isFromPop = false;
+    return value;
+  }
+
+  /// 当前直播小窗是否属于指定控制器。
+  static bool isCurrentOwner(Object controller) =>
+      _isInPipMode && identical(_savedController, controller);
+
+  /// 当 Push 收起产生直播小窗的原直播页被强行移出栈时，将其持有的 +1 计数转交给小窗。
+  static void adoptDetachedOwnerRef(Object controller) {
+    if (isCurrentOwner(controller)) {
+      _isFromPop = true;
+    }
+  }
+
   static bool _isVideoLikeRoute(String route) {
     return route.startsWith('/video') || route.startsWith('/liveRoom');
   }
@@ -107,12 +130,14 @@ class LivePipOverlayService {
     VoidCallback? onReturn,
     dynamic controller,
     Rect? sourceRect,
+    bool fromPop = false,
   }) {
     if (_isInPipMode) {
-      stopLivePip(callOnClose: true);
+      stopLivePip(callOnClose: true, immediate: true);
     }
 
     _isInPipMode = true;
+    _isFromPop = fromPop;
     // 收起动画:从页面播放器矩形缩至小窗;sourceRect 为空时直接以活跃态出现
     transition.beginEnter(sourceRect: sourceRect);
     isVertical = plPlayerController.isVertical;
@@ -161,6 +186,7 @@ class LivePipOverlayService {
 
         // 完整清理所有状态
         _isInPipMode = false;
+        _isFromPop = false;
         transition.reset();
         _currentLiveHeroTag = null;
         _currentRoomId = null;
@@ -180,6 +206,7 @@ class LivePipOverlayService {
     }
 
     _isInPipMode = false;
+    _isFromPop = false;
     // 瞬时关闭/握手 finalize 一律复位相位机;若页面此后才上报 attach,
     // 协调器会立即回调防止其停留在透明占位
     transition.reset();

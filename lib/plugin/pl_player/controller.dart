@@ -214,6 +214,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       _bvid == bvid &&
       this.cid == cid;
 
+  /// 是否仍指向指定视频源（不要求 DataStatus.loaded，用于停播/抢占守卫，
+  /// 避免加载或缓冲切换期间漏暂停旧视频）。
+  bool matchesVideoSource({
+    required String bvid,
+    required int cid,
+  }) => !isLive && _bvid == bvid && this.cid == cid;
+
   /// 视频播放速度
   double get playbackSpeed => _playbackSpeed.value;
 
@@ -819,8 +826,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   @visibleForTesting
-  PlPlayerController.forTesting(Player player) : _videoPlayerController = player {
-    _playerCount = 1;
+  PlPlayerController.forTesting(Player player, {int playerCount = 1})
+    : _videoPlayerController = player {
+    _playerCount = playerCount;
     enableHeart = false;
     _startListeners(player);
   }
@@ -2863,10 +2871,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   static void updatePlayCount() {
-    if (_instance?._playerCount == 1) {
-      _instance?.dispose();
+    if (_instance == null) return;
+    if (_instance!._playerCount <= 1) {
+      _instance!.dispose();
     } else {
-      _instance?._playerCount -= 1;
+      _instance!._playerCount -= 1;
     }
   }
 
