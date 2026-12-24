@@ -8,9 +8,6 @@ mixin _LiveMedalMixin on GetxController, _LiveDataMixin {
     tag: heroTag,
   );
 
-  late final String fansPanelUrl =
-      'https://live.bilibili.com/p/html/live-app-fanspanel/index.html?roomId=$roomId&anchorId=$ruid&room_id=$roomId&anchor_id=$ruid';
-
   Future<bool> getUserMedal() async {
     if (isControllerClosed || ruid == null) return false;
 
