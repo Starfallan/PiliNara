@@ -47,13 +47,15 @@ abstract final class Update {
         }
         return;
       }
-      final int latest =
-          DateTime.parse(data['created_at']).millisecondsSinceEpoch ~/ 1000;
-      if (BuildConfig.buildTime >= latest) {
+      final String? remoteTag = data['tag_name']?.toString();
+      if (_isLatestVersion(
+        remoteTag: remoteTag,
+        remoteCreatedAt: data['created_at'],
+      )) {
         if (!isAuto) {
           SmartDialog.showToast('已是最新版本');
         }
-      } else if (isAuto && Pref.skipVersion == data['tag_name']) {
+      } else if (isAuto && Pref.skipVersion == remoteTag) {
         // 用户已选择跳过此版本，静默忽略
       } else {
         Map<String, dynamic>? bestAsset;
@@ -200,6 +202,82 @@ abstract final class Update {
         (e) => e['name'].toString().toLowerCase().contains('universal'),
       );
     }
+    return null;
+  }
+
+  static final _versionCoreRegExp = RegExp(
+    r'^v?(\d+(?:\.\d+)*)(?:-(.*))?$',
+    caseSensitive: false,
+  );
+  static final _preReleaseRegExp = RegExp(
+    r'(?:^|[-._])(dev|alpha|beta|pre|preview|rc)(?:\.?(\d+))?$',
+    caseSensitive: false,
+  );
+  static const _preReleaseRank = <String, int>{
+    'dev': 0,
+    'alpha': 1,
+    'beta': 2,
+    'pre': 3,
+    'preview': 3,
+    'rc': 4,
+  };
+
+  static bool _isLatestVersion({
+    required String? remoteTag,
+    required Object? remoteCreatedAt,
+  }) {
+    if (BuildConfig.releaseTag.isNotEmpty &&
+        remoteTag != null &&
+        remoteTag.isNotEmpty) {
+      final int? cmp = _compareVersion(BuildConfig.releaseTag, remoteTag);
+      if (cmp != null) {
+        return cmp >= 0;
+      }
+    }
+    final int latest =
+        DateTime.parse(remoteCreatedAt.toString()).millisecondsSinceEpoch ~/
+        1000;
+    return BuildConfig.buildTime >= latest;
+  }
+
+  static int? _compareVersion(String local, String remote) {
+    final String l = local.trim();
+    final String r = remote.trim();
+    if (l == r) return 0;
+
+    final RegExpMatch? lm = _versionCoreRegExp.firstMatch(l);
+    final RegExpMatch? rm = _versionCoreRegExp.firstMatch(r);
+    if (lm == null || rm == null) return null;
+
+    final List<int> lNums = lm.group(1)!.split('.').map(int.parse).toList();
+    final List<int> rNums = rm.group(1)!.split('.').map(int.parse).toList();
+    final int maxLen = lNums.length > rNums.length
+        ? lNums.length
+        : rNums.length;
+    for (int i = 0; i < maxLen; i++) {
+      final int lv = i < lNums.length ? lNums[i] : 0;
+      final int rv = i < rNums.length ? rNums[i] : 0;
+      if (lv != rv) return lv.compareTo(rv);
+    }
+
+    final String lSuffix = lm.group(2) ?? '';
+    final String rSuffix = rm.group(2) ?? '';
+    if (lSuffix == rSuffix) return 0;
+
+    final RegExpMatch? lPre = _preReleaseRegExp.firstMatch(lSuffix);
+    final RegExpMatch? rPre = _preReleaseRegExp.firstMatch(rSuffix);
+    if (lPre != null && rPre == null) return -1;
+    if (lPre == null && rPre != null) return 1;
+    if (lPre != null && rPre != null) {
+      final int lRank = _preReleaseRank[lPre.group(1)!.toLowerCase()]!;
+      final int rRank = _preReleaseRank[rPre.group(1)!.toLowerCase()]!;
+      if (lRank != rRank) return lRank.compareTo(rRank);
+      final int lPreNum = int.tryParse(lPre.group(2) ?? '') ?? 0;
+      final int rPreNum = int.tryParse(rPre.group(2) ?? '') ?? 0;
+      if (lPreNum != rPreNum) return lPreNum.compareTo(rPreNum);
+      return 0;
+    }
+
     return null;
   }
 }
