@@ -349,16 +349,27 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       (Get.arguments as Map)['heroTag'] = heroTag;
     }
 
-    // 如果有直播间 PiP 在运行，关闭它（采用非销毁式，避免干扰视频播放器单例）
+    // 如果有直播间 PiP 在运行，关闭它（Pop 收起时释放小窗独立持有的 +1 计数，
+    // 避免 _playerCount 永久虚高导致后续视频小窗被非自动播放视频抢占时 dispose 早返回漏停播）
     if (LivePipOverlayService.isInPipMode && !fromPip) {
       // 关闭小窗并停止直播播放（从列表点击视频应该停止旧的直播播放）
       final savedLive =
           LivePipOverlayService.getSavedController<LiveRoomController>();
+      final liveFromPop = LivePipOverlayService.consumeFromPop();
       // 旧直播 controller 就此退休，关闭其弹幕流/计时器/通知条目防泄漏
       LivePipOverlayService.cleanupSavedController();
-      LivePipOverlayService.stopLivePip(callOnClose: false);
-      // stopLivePip(callOnClose: false) 不会调用 onClose，手动暂停直播播放器
-      savedLive?.plPlayerController.pause();
+      LivePipOverlayService.stopLivePip(callOnClose: false, immediate: true);
+      final savedPlayer = savedLive?.plPlayerController;
+      if (savedPlayer != null) {
+        if (liveFromPop) {
+          savedPlayer.dispose();
+          if (savedPlayer.videoPlayerController != null && savedPlayer.isLive) {
+            savedPlayer.pause();
+          }
+        } else if (savedPlayer.isLive) {
+          savedPlayer.pause();
+        }
+      }
     }
 
     PlPlayerController.setPlayCallBack(playCallBack);
@@ -3326,6 +3337,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         plPlayerController!.pause();
       } else {
         plPlayerController!.dispose();
+        if (plPlayerController!.videoPlayerController != null &&
+            plPlayerController!.matchesVideoSource(
+              bvid: videoDetailController.bvid,
+              cid: videoDetailController.cid.value,
+            )) {
+          plPlayerController!.pause();
+        }
       }
     } else {
       PlPlayerController.updatePlayCount();

@@ -10,7 +10,9 @@ import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/services/download/download_library_service.dart';
+import 'package:PiliPlus/services/live_pip_overlay_service.dart';
 import 'package:PiliPlus/services/pip_overlay_service.dart';
 import 'package:PiliPlus/services/pip_transition_coordinator.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -256,6 +258,10 @@ void main() {
       PipOverlayService.stopPip(callOnClose: false, immediate: true);
     }
     PipOverlayService.transition.reset();
+    if (LivePipOverlayService.isInPipMode) {
+      LivePipOverlayService.stopLivePip(callOnClose: false, immediate: true);
+    }
+    LivePipOverlayService.transition.reset();
     if (Get.isRegistered<DownloadLibraryService>()) {
       Get.delete<DownloadLibraryService>(force: true);
     }
@@ -882,6 +888,147 @@ void main() {
       expect(introCtr.disposedCount, 1);
       expect(Get.isRegistered<VideoDetailController>(tag: tag), isFalse);
       expect(Get.isRegistered<_TestIntroController>(tag: tag), isFalse);
+    },
+  );
+
+  testWidgets(
+    'preempting Pop Shrink PiP pauses audio even when _playerCount > 1 causes dispose to only decrement refcount',
+    (tester) async {
+      final context = await mountHost(tester);
+      final fakeMultiRef = _FakePlayer();
+      // 模拟另一驻栈播放页仍持有 +1 引用（_playerCount == 2，如 Push->展开->Pop 或历史泄漏场景）
+      final multiRefPlayer = PlPlayerController.forTesting(
+        fakeMultiRef,
+        playerCount: 2,
+      );
+      await multiRefPlayer.setDataSource(
+        NetworkSource(
+          videoSource: 'https://test.invalid/a.mp4',
+          audioSource: null,
+        ),
+        bvid: 'BV1multi',
+        cid: 5001,
+        autoplay: false,
+      );
+
+      final controller = VideoDetailController()
+        ..args = <String, dynamic>{}
+        ..bvid = 'BV1multi'
+        ..aid = 500
+        ..cid = 5001.obs
+        ..heroTag = 'multi-ref-video'
+        ..videoType = VideoType.ugc
+        ..isFileSource = false
+        ..isVertical = false.obs
+        ..plPlayerController = multiRefPlayer
+        ..tabCtr = TabController(length: 2, vsync: const TestVSync());
+
+      // 1. Pop 收起 + _playerCount == 2 时被非自动播放视频 B 抢占：
+      // dispose() 仅将计数从 2 扣到 1 不销毁底层播放器，必须显式 pause() 避免后台继续发声
+      PipOverlayService.startPip(
+        context: context,
+        plPlayerController: multiRefPlayer,
+        controller: controller,
+        videoPlayerBuilder: (_, _, _) => const SizedBox.shrink(),
+        fromPop: true,
+      );
+      await tester.pump();
+
+      PipOverlayService.stopPip(
+        callOnClose: false,
+        immediate: true,
+        targetContextKey: 'other-video-b',
+        releaseSavedOwner: true,
+        disposeSavedOwnerPlayer: PipOverlayService.isFromPop,
+      );
+      await tester.pump();
+
+      expect(fakeMultiRef.disposeCount, 0);
+      expect(fakeMultiRef.pauseCount, 1);
+
+      // 2. Push 收起但播放器处于 loading 状态（dataStatus != loaded）：
+      // 同步抢占（immediate: true, disposeSavedOwnerPlayer: false）仍必须暂停旧视频
+      multiRefPlayer.dataStatus.value = DataStatus.loading;
+      PipOverlayService.startPip(
+        context: context,
+        plPlayerController: multiRefPlayer,
+        controller: controller,
+        videoPlayerBuilder: (_, _, _) => const SizedBox.shrink(),
+        fromPop: false,
+      );
+      await tester.pump();
+
+      PipOverlayService.stopPip(
+        callOnClose: false,
+        immediate: true,
+        targetContextKey: 'other-video-c',
+        releaseSavedOwner: true,
+        disposeSavedOwnerPlayer: PipOverlayService.isFromPop,
+      );
+      await tester.pump();
+
+      expect(fakeMultiRef.pauseCount, 2);
+      expect(fakeMultiRef.disposeCount, 0);
+
+      // 3. 计数已回落至 1 后再次 Pop 收起并被抢占：销毁底层播放器且不在已销毁实例上多调 pause
+      multiRefPlayer.dataStatus.value = DataStatus.loaded;
+      PipOverlayService.startPip(
+        context: context,
+        plPlayerController: multiRefPlayer,
+        controller: controller,
+        videoPlayerBuilder: (_, _, _) => const SizedBox.shrink(),
+        fromPop: true,
+      );
+      await tester.pump();
+
+      PipOverlayService.stopPip(
+        callOnClose: false,
+        immediate: true,
+        targetContextKey: 'other-video-d',
+        releaseSavedOwner: true,
+        disposeSavedOwnerPlayer: PipOverlayService.isFromPop,
+      );
+      await tester.pump();
+
+      expect(fakeMultiRef.disposeCount, 1);
+      expect(fakeMultiRef.pauseCount, 2);
+      controller.disposeAfterPip();
+    },
+  );
+
+  testWidgets(
+    'LivePipOverlayService tracks fromPop and releases refcount cleanly on preemption',
+    (tester) async {
+      final context = await mountHost(tester);
+      final livePlayer = PlPlayerController.getInstance(isLive: true);
+      final ownerToken = Object();
+
+      LivePipOverlayService.startLivePip(
+        context: context,
+        heroTag: 'live-pop-tag',
+        roomId: 12345,
+        plPlayerController: livePlayer,
+        controller: ownerToken,
+        fromPop: true,
+      );
+      await tester.pump();
+
+      expect(LivePipOverlayService.isInPipMode, isTrue);
+      expect(LivePipOverlayService.isFromPop, isTrue);
+      expect(LivePipOverlayService.isCurrentOwner(ownerToken), isTrue);
+
+      // 模拟 VideoDetailPageV 抢占 Pop 收起直播小窗：消费 fromPop 并释放 +1 引用计数
+      final liveFromPop = LivePipOverlayService.consumeFromPop();
+      expect(liveFromPop, isTrue);
+      expect(LivePipOverlayService.isFromPop, isFalse);
+
+      LivePipOverlayService.stopLivePip(callOnClose: false, immediate: true);
+      livePlayer.dispose();
+      await tester.pump();
+
+      // 单例引用计数归零，不会残留泄漏污染后续视频小窗
+      expect(PlPlayerController.instanceExists(), isFalse);
+      expect(LivePipOverlayService.isInPipMode, isFalse);
     },
   );
 }
