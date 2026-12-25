@@ -410,8 +410,12 @@ List<SettingsModel> get styleSettings => [
     onTap: _showMineTabsDialog,
     title: '我的页卡片',
     leading: const Icon(Icons.person_outline),
-    getSubtitle: () =>
-        '当前显示：${Pref.mineTabs.map((item) => item.label).join('、')}',
+    getSubtitle: () {
+      final tabs = Pref.mineTabs;
+      return tabs.isEmpty
+          ? '当前显示：无'
+          : '当前显示：${tabs.map((item) => item.label).join('、')}';
+    },
   ),
   PopupModel(
     leading: const Icon(Icons.home_outlined),
