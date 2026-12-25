@@ -1882,7 +1882,7 @@ abstract final class Pref {
 
   static Set<MineTabType> get mineTabs {
     final cache = _setting.get(SettingBoxKey.mineTabs) as List?;
-    if (cache != null && cache.isNotEmpty) {
+    if (cache != null) {
       return cache
           .whereType<int>()
           .where((i) => i >= 0 && i < MineTabType.values.length)
@@ -1892,7 +1892,7 @@ abstract final class Pref {
     // 旧版「我的页卡片编辑」键 mineCardSort 存的是 MineCardType 索引：
     // history=0, fav=1, toView=2 → history / favorite / later
     final legacy = _setting.get(SettingBoxKey.mineCardSort) as List?;
-    if (legacy != null && legacy.isNotEmpty) {
+    if (legacy != null) {
       const legacyMap = <int, MineTabType>{
         0: MineTabType.history,
         1: MineTabType.favorite,
@@ -1903,14 +1903,12 @@ abstract final class Pref {
           .map((i) => legacyMap[i])
           .whereType<MineTabType>()
           .toSet();
-      if (tabs.isNotEmpty) {
-        _setting.put(
-          SettingBoxKey.mineTabs,
-          tabs.map((e) => e.index).toList(),
-        );
-        _setting.delete(SettingBoxKey.mineCardSort);
-        return tabs;
-      }
+      _setting.put(
+        SettingBoxKey.mineTabs,
+        tabs.map((e) => e.index).toList(),
+      );
+      _setting.delete(SettingBoxKey.mineCardSort);
+      return tabs;
     }
     return MineTabType.kDefault;
   }
