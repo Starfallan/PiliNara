@@ -202,30 +202,97 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
     final viewPadding = MediaQuery.viewPaddingOf(context);
     final isDarkPreview =
         _previewDarkWallpaper ?? (theme.brightness == Brightness.dark);
+    final showFloatingApply =
+        !_previewingCustomShortcut && _selectedIcon != _activeIcon;
 
     return SimpleScaffold(
       appBar: AppBar(title: const Text('应用图标')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              viewPadding.left + 16,
-              12,
-              viewPadding.right + 16,
-              viewPadding.bottom + 36,
+      body: Stack(
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  viewPadding.left + 16,
+                  12,
+                  viewPadding.right + 16,
+                  viewPadding.bottom + (showFloatingApply ? 104 : 36),
+                ),
+                children: [
+                  _buildHeroPreviewCard(theme, colorScheme, isDarkPreview),
+                  const SizedBox(height: 16),
+                  _buildPresetsCard(theme, colorScheme, isDarkPreview),
+                  if (Platform.isAndroid) ...[
+                    const SizedBox(height: 16),
+                    _buildCustomShortcutCard(theme, colorScheme),
+                  ],
+                ],
+              ),
             ),
-            children: [
-              _buildHeroPreviewCard(theme, colorScheme, isDarkPreview),
-              const SizedBox(height: 16),
-              _buildPresetsCard(theme, colorScheme, isDarkPreview),
-              if (Platform.isAndroid) ...[
-                const SizedBox(height: 16),
-                _buildCustomShortcutCard(theme, colorScheme),
-              ],
-            ],
           ),
-        ),
+          Positioned(
+            left: viewPadding.left + 20,
+            right: viewPadding.right + 20,
+            bottom: viewPadding.bottom + 16,
+            child: IgnorePointer(
+              ignoring: !showFloatingApply,
+              child: AnimatedSlide(
+                offset: showFloatingApply
+                    ? Offset.zero
+                    : const Offset(0, 1.35),
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutBack,
+                child: AnimatedOpacity(
+                  opacity: showFloatingApply ? 1.0 : 0.0,
+                  duration: const Duration(milliseconds: 200),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(999),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: colorScheme.shadow.withValues(alpha: 0.22),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 54,
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: _isApplying ? null : _applySelectedIcon,
+                            icon: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 20,
+                            ),
+                            label: Text(
+                              _isApplying
+                                  ? '正在切换…'
+                                  : '应用「${_selectedIcon.label}」',
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -326,19 +393,9 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
                 ),
               ),
             ),
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
             child: Column(
               children: [
-                // Subtle mock clock header
-                Text(
-                  '10:24',
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                    color: mockLabelColor.withValues(alpha: 0.85),
-                  ),
-                ),
-                const SizedBox(height: 18),
                 // Mock home screen dock row
                 Row(
                   mainAxisAlignment: .spaceEvenly,
@@ -482,7 +539,6 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
     ColorScheme colorScheme,
     bool isDarkPreview,
   ) {
-    final isChanged = _selectedIcon != _activeIcon;
     final isCircle = _previewShape == _PreviewShape.circle;
 
     return Container(
@@ -500,31 +556,17 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: .start,
-                  children: [
-                    Text(
-                      '内置应用图标',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      Platform.isAndroid
-                          ? '随时可切回「默认图标」恢复系统壁纸动态取色'
-                          : '选择后将直接替换桌面应用图标',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  '内置应用图标',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 5,
+                  vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: colorScheme.secondaryContainer,
@@ -540,7 +582,16 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
+          Text(
+            Platform.isAndroid
+                ? '点击任意样式预览，随时可切回「默认图标」恢复系统动态取色'
+                : '点击任意样式预览，确认后直接替换桌面应用图标',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, constraints) {
               final cols = constraints.maxWidth >= 520 ? 3 : 2;
@@ -590,17 +641,32 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
                           ),
                           child: Stack(
                             children: [
-                              if (isSelected)
+                              if (isSelected && !isActive)
                                 Positioned(
                                   top: 0,
                                   right: 0,
-                                  child: Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 18,
-                                    color: colorScheme.primary,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.primary,
+                                      borderRadius: const BorderRadius.all(
+                                        Radius.circular(999),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '预览中',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: colorScheme.onPrimary,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              if (isActive && !isSelected)
+                                )
+                              else if (isActive)
                                 Positioned(
                                   top: 0,
                                   right: 0,
@@ -615,13 +681,26 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
                                         Radius.circular(999),
                                       ),
                                     ),
-                                    child: Text(
-                                      '使用中',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: colorScheme.onTertiaryContainer,
-                                      ),
+                                    child: Row(
+                                      mainAxisSize: .min,
+                                      children: [
+                                        Icon(
+                                          Icons.check_rounded,
+                                          size: 11,
+                                          color:
+                                              colorScheme.onTertiaryContainer,
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '使用中',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color:
+                                                colorScheme.onTertiaryContainer,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -673,31 +752,6 @@ class _AppIconSelectPageState extends State<AppIconSelectPage> {
                 }).toList(),
               );
             },
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                shape: const StadiumBorder(),
-              ),
-              onPressed: isChanged && !_isApplying ? _applySelectedIcon : null,
-              icon: Icon(
-                isChanged
-                    ? Icons.auto_awesome_rounded
-                    : Icons.check_circle_outline_rounded,
-                size: 20,
-              ),
-              label: Text(
-                _isApplying
-                    ? '正在切换…'
-                    : isChanged
-                    ? '应用「${_selectedIcon.label}」'
-                    : '当前正在使用「${_activeIcon.label}」',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
           ),
         ],
       ),
