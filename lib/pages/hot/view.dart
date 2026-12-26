@@ -211,7 +211,8 @@ class _HotPageState extends State<HotPage>
     final showFooter =
         !controller.isEnd &&
         (controller.hitAutoLoadCap ||
-            (controller.hasActiveFilter && response.length <= 5));
+            (controller.hasActiveFilter &&
+                response.length <= HotController.sparsePageItemThreshold));
     if (!showFooter) return grid;
     return SliverMainAxisGroup(
       slivers: [

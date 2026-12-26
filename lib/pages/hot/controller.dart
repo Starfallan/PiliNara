@@ -10,10 +10,13 @@ import 'package:get/get.dart';
 class HotController
     extends CommonListController<HotVideoListData, HotVideoItemModel>
     with RefreshImplMixin {
-  /// 开启过滤时，单轮无人工干预的最大请求页数（1 次初始请求 + 最多 2 次自动续拉）。
-  static const int maxFilteredRequestsPerRound = 3;
+  /// 单轮连续遇到因过滤导致的低产页（0~5 条）的上限（1 次初始 + 最多 2 次自动续拉）。
+  static const int maxConsecutiveFilteredLowPages = 3;
 
-  /// 开启过滤时，后续自动续拉及防连点的最小请求间隔（对齐搜索页 1200ms 策略）。
+  /// 过滤后单页剩余条数不超过该阈值时视为稀疏/低产页（与底部兜底按钮阈值一致）。
+  static const int sparsePageItemThreshold = 5;
+
+  /// 连续低产页第 3 页起及手动点「继续加载」防连点的最小请求间隔（对齐搜索页 1200ms 策略）。
   static const Duration minFilterRequestInterval = Duration(milliseconds: 1200);
 
   HotController({
@@ -24,7 +27,7 @@ class HotController
     this.isFilterActive,
   }) : _requestInterval = requestInterval ?? minFilterRequestInterval,
        _maxRequestsPerRound =
-           maxRequestsPerRound ?? maxFilteredRequestsPerRound,
+           maxRequestsPerRound ?? maxConsecutiveFilteredLowPages,
        _delay = delay ?? Future.delayed,
        _now = now ?? DateTime.now;
 
@@ -39,7 +42,7 @@ class HotController
   bool hitAutoLoadCap = false;
 
   int _requestGeneration = 0;
-  int _roundFetchCount = 0;
+  int _consecutiveLowPages = 0;
   DateTime? _lastRequestFinishedAt;
 
   bool get hasActiveFilter =>
@@ -77,7 +80,13 @@ class HotController
   }
 
   @override
-  Future<void> queryData([bool isRefresh = true]) async {
+  Future<void> queryData([bool isRefresh = true]) =>
+      _queryData(isRefresh: isRefresh);
+
+  Future<void> _queryData({
+    required bool isRefresh,
+    bool fromManual = false,
+  }) async {
     if (isClosed) return;
     if (!isRefresh && (isLoading || isEnd || hitAutoLoadCap)) return;
     if (isRefresh) {
@@ -86,7 +95,7 @@ class HotController
       isEnd = false;
       hasFilteredOut = false;
       hitAutoLoadCap = false;
-      _roundFetchCount = 0;
+      _consecutiveLowPages = 0;
     }
 
     final generation = _requestGeneration;
@@ -95,24 +104,26 @@ class HotController
       if (!isRefresh) {
         isLoadingMore.value = true;
       }
+      var isFirstAttempt = true;
       while (true) {
         final filterActive = hasActiveFilter;
         if (filterActive) {
-          if (_roundFetchCount >= _maxRequestsPerRound) {
+          if (_consecutiveLowPages >= _maxRequestsPerRound) {
             hitAutoLoadCap = true;
             if (!isRefresh) {
               loadingState.refresh();
             }
             break;
           }
-          // 节奏：刷新起手第 1 页与本轮第 2 页（含首次 onLoadMore / 首次空页补拉）立即发出；
-          // 本轮第 3 页起，以及非刷新起手（防连点）需满足最小请求间隔。
+          // 节奏：正常翻页（计数 0）与首次低产续拉（计数 1）立即发出，0 延迟；
+          // 连续第 3 页低产续拉（计数 >= 2），以及手动点「继续加载」起手（防狂点）遵循 1200ms 间隔。
           final shouldPace =
-              _roundFetchCount >= 2 || (_roundFetchCount == 0 && !isRefresh);
+              _consecutiveLowPages >= 2 || (fromManual && isFirstAttempt);
           if (shouldPace && !await _waitRequestCooldown(generation)) {
             return;
           }
         }
+        isFirstAttempt = false;
 
         final res = await customGetData();
         _lastRequestFinishedAt = _now();
@@ -120,24 +131,32 @@ class HotController
 
         if (res case Success(:final response)) {
           final dataList = response.list;
-          if (response.rawCount > dataList.length) {
+          final filteredThisPage = response.rawCount > dataList.length;
+          if (filteredThisPage) {
             hasFilteredOut = true;
           }
           isEnd = response.noMore;
           page++;
-          if (filterActive) {
-            _roundFetchCount++;
+
+          final isFilteredLowPage =
+              filterActive &&
+              filteredThisPage &&
+              dataList.length <= sparsePageItemThreshold;
+          if (isFilteredLowPage) {
+            _consecutiveLowPages++;
+          } else {
+            _consecutiveLowPages = 0;
           }
 
           if (dataList.isEmpty) {
             if (!isEnd &&
-                filterActive &&
-                _roundFetchCount < _maxRequestsPerRound) {
+                isFilteredLowPage &&
+                _consecutiveLowPages < _maxRequestsPerRound) {
               continue;
             }
             if (!isEnd &&
-                filterActive &&
-                _roundFetchCount >= _maxRequestsPerRound) {
+                isFilteredLowPage &&
+                _consecutiveLowPages >= _maxRequestsPerRound) {
               hitAutoLoadCap = true;
             }
             if (isRefresh) {
@@ -150,8 +169,8 @@ class HotController
 
           hitAutoLoadCap =
               !isEnd &&
-              filterActive &&
-              _roundFetchCount >= _maxRequestsPerRound;
+              isFilteredLowPage &&
+              _consecutiveLowPages >= _maxRequestsPerRound;
           handleListResponse(dataList);
           if (isRefresh) {
             loadingState.value = Success(List<HotVideoItemModel>.of(dataList));
@@ -166,7 +185,7 @@ class HotController
         } else {
           if (isRefresh && !handleError(res is Error ? res.errMsg : null)) {
             loadingState.value = res as Error;
-          } else if (!isRefresh && filterActive) {
+          } else if (!isRefresh && filterActive && _consecutiveLowPages > 0) {
             hitAutoLoadCap = true;
             loadingState.refresh();
           }
@@ -182,19 +201,19 @@ class HotController
   }
 
   @override
-  Future<void> onRefresh() => queryData(true);
+  Future<void> onRefresh() => _queryData(isRefresh: true);
 
   Future<void> onManualLoadMore() {
     if (isLoading || isEnd) return Future.value();
-    _roundFetchCount = 0;
+    _consecutiveLowPages = 0;
     hitAutoLoadCap = false;
-    return queryData(false);
+    return _queryData(isRefresh: false, fromManual: true);
   }
 
   bool onUserScroll({bool nearBottom = false}) {
     if (!hasActiveFilter || isLoading) return false;
-    if (_roundFetchCount > 0 || hitAutoLoadCap) {
-      _roundFetchCount = 0;
+    if (_consecutiveLowPages > 0 || hitAutoLoadCap) {
+      _consecutiveLowPages = 0;
       hitAutoLoadCap = false;
     }
     if (nearBottom && !isEnd) {

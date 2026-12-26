@@ -482,4 +482,84 @@ void main() {
     expect(controller.hitAutoLoadCap, isTrue);
     expect(find.text('继续加载'), findsOneWidget);
   });
+
+  test('开启过滤但每页正常剩余超过5条时，连续快速翻1~6页全程0延迟且不触发上限', () async {
+    var clock = DateTime(2026, 12, 26, 10, 0, 0);
+    final delays = <Duration>[];
+
+    final controller = _TestHotController(
+      isFilterActive: () => true,
+      now: () => clock,
+      delay: (d) async {
+        delays.add(d);
+        clock = clock.add(d);
+      },
+      handler: (pn) async {
+        // 模拟每次请求仅耗时 50ms，且过滤掉 2 条仍剩 18 条正常视频
+        clock = clock.add(const Duration(milliseconds: 50));
+        return Success(
+          HotVideoListData(
+            list: List.generate(18, (i) => _hotItem(pn * 100 + i)),
+            noMore: false,
+            rawCount: 20,
+          ),
+        );
+      },
+    );
+
+    await controller.onRefresh();
+    for (var pn = 2; pn <= 6; pn++) {
+      // 模拟用户快速下滑（每页仅间隔 200ms，远小于 1200ms），且经过 onUserScroll
+      clock = clock.add(const Duration(milliseconds: 200));
+      controller.onUserScroll(nearBottom: false);
+      await controller.onLoadMore();
+    }
+
+    expect(controller.requestedPages, [1, 2, 3, 4, 5, 6]);
+    expect(delays, isEmpty);
+    expect(controller.hitAutoLoadCap, isFalse);
+    expect(controller.loadingState.value.data?.length, 18 * 6);
+  });
+
+  test('正常翻页中途偶发1页过滤为空时立即跨过并清零计数，不拖慢后续翻页', () async {
+    var clock = DateTime(2026, 12, 26, 10, 0, 0);
+    final delays = <Duration>[];
+
+    final controller = _TestHotController(
+      isFilterActive: () => true,
+      now: () => clock,
+      delay: (d) async {
+        delays.add(d);
+        clock = clock.add(d);
+      },
+      handler: (pn) async {
+        clock = clock.add(const Duration(milliseconds: 50));
+        if (pn == 3) {
+          return const Success(
+            HotVideoListData(list: [], noMore: false, rawCount: 20),
+          );
+        }
+        return Success(
+          HotVideoListData(
+            list: List.generate(10, (i) => _hotItem(pn * 100 + i)),
+            noMore: false,
+            rawCount: 20,
+          ),
+        );
+      },
+    );
+
+    await controller.onRefresh(); // pn=1 (10条)
+    clock = clock.add(const Duration(milliseconds: 200));
+    await controller.onLoadMore(); // pn=2 (10条)
+    clock = clock.add(const Duration(milliseconds: 200));
+    await controller.onLoadMore(); // pn=3 (0条) -> 立即自动跨到 pn=4 (10条) -> 计数清零
+    clock = clock.add(const Duration(milliseconds: 200));
+    await controller.onLoadMore(); // pn=5 (10条) -> 仍为 0ms
+
+    expect(controller.requestedPages, [1, 2, 3, 4, 5]);
+    expect(delays, isEmpty);
+    expect(controller.hitAutoLoadCap, isFalse);
+    expect(controller.loadingState.value.data?.length, 40);
+  });
 }
