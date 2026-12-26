@@ -5,6 +5,12 @@ abstract final class Assets {
   static const logo2 = 'assets/images/logo/logo_2.png';
   static const logoIco = 'assets/images/logo/ico/app_icon.ico';
   static const logoLarge = 'assets/images/logo/desktop/logo_large.png';
+  static const logoPresetTvPink = 'assets/images/logo/presets/tv_pink.png';
+  static const logoPresetTvGreen = 'assets/images/logo/presets/tv_green.png';
+  static const logoPresetWordmarkPink =
+      'assets/images/logo/presets/wordmark_pink.png';
+  static const logoPresetWordmarkGreen =
+      'assets/images/logo/presets/wordmark_green.png';
 
   static const vipIcon = 'assets/images/big-vip.svg';
   static const avatarPlaceHolder = 'assets/images/noface.jpeg';
