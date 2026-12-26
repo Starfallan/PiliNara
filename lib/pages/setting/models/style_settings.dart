@@ -20,11 +20,14 @@ import 'package:PiliPlus/models/common/member/tab_type.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/msg/msg_unread_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/models/common/theme/app_icon_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/pages/app_icon_select.dart'
+    show AppIconPreviewBadge;
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/pages/setting/widgets/dual_slider_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
@@ -409,6 +412,19 @@ List<SettingsModel> get styleSettings => [
     getSubtitle: () => '当前主题：${Pref.dynamicColor ? '动态取色' : '指定颜色'}',
     getTrailing: _themeTrailing,
   ),
+  if (PlatformUtils.isMobile)
+    NormalModel(
+      onTap: (context, setState) =>
+          Get.toNamed('/appIconSetting')?.whenComplete(setState),
+      leading: const Icon(Icons.apps_rounded),
+      title: '应用图标',
+      getSubtitle: () => '当前图标：${AppIconType.fromId(Pref.appIcon).label}',
+      getTrailing: (_) => AppIconPreviewBadge(
+        type: AppIconType.fromId(Pref.appIcon),
+        size: 24,
+        isCircle: Platform.isAndroid,
+      ),
+    ),
   NormalModel(
     onTap: _showMineTabsDialog,
     title: '我的页卡片',

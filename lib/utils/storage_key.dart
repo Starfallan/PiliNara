@@ -331,6 +331,7 @@ abstract final class SettingBoxKey {
       customDanmakuFontName = 'customDanmakuFontName',
       dynamicColor = 'dynamicColor',
       customColor = 'customColor',
+      appIcon = 'appIcon',
       displayMode = 'displayMode',
       smallCardWidth = 'smallCardWidth',
       recommendCardWidth = 'recommendCardWidth',

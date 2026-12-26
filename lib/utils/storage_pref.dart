@@ -1354,6 +1354,9 @@ abstract final class Pref {
       !Platform.isIOS &&
       _setting.get(SettingBoxKey.dynamicColor, defaultValue: true);
 
+  static String get appIcon =>
+      _setting.get(SettingBoxKey.appIcon, defaultValue: 'default');
+
   static bool get enableSystemProxy =>
       _setting.get(SettingBoxKey.enableSystemProxy, defaultValue: false);
 

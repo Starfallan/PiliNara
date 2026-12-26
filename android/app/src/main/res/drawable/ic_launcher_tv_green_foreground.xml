@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108.0"
+    android:viewportHeight="108.0">
+    <group
+        android:translateX="54.0"
+        android:translateY="54.0"
+        android:scaleX="0.06328125"
+        android:scaleY="0.06328125">
+        <group
+            android:translateX="-512.0"
+            android:translateY="-512.0">
+            <path
+                android:pathData="M353.5,187.5 L450,320 M670.5,187.5 L574,320"
+                android:strokeColor="#FFFFD03C"
+                android:strokeWidth="77"
+                android:strokeLineCap="round" />
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M512,285 C859.62,285 876,298.28 876,580 C876,861.72 859.62,875 512,875 C164.38,875 148,861.72 148,580 C148,298.28 164.38,285 512,285 Z" />
+            <path
+                android:fillColor="#FF096E4D"
+                android:fillType="evenOdd"
+                android:pathData="M438.69,386 L539,386 A142,142 0 1,1 539,670 L470.08,670 A18,18 0 0,0 452.39,684.69 L436.53,769.49 A19,19 0 0,1 417.85,785 L372.01,785 A19,19 0 0,1 353.33,762.51 L382.08,608.76 A15,15 0 0,0 367.34,591 L353.17,591 A16,16 0 0,1 337.45,572.06 L355.21,477.06 A16,16 0 0,1 370.94,464 L396.70,464 A15,15 0 0,0 411.44,451.76 L420.99,400.69 A18,18 0 0,1 438.69,386 Z M539,467.5 L420.12,467.5 A14,14 0 0,0 406.36,478.93 L388.97,571.93 A14,14 0 0,0 402.73,588.5 L539,588.5 A60.5,60.5 0 1,0 539,467.5 Z" />
+            <path
+                android:fillColor="#FFFFD03C"
+                android:pathData="M672,905 L686,905 A13,13 0 0,1 699,918 L699,932 A13,13 0 0,1 686,945 L672,945 A13,13 0 0,1 659,932 L659,918 A13,13 0 0,1 672,905 Z" />
+            <path
+                android:fillColor="#FFFFFFFF"
+                android:pathData="M747,905 L761,905 A13,13 0 0,1 774,918 L774,932 A13,13 0 0,1 761,945 L747,945 A13,13 0 0,1 734,932 L734,918 A13,13 0 0,1 747,905 Z" />
+        </group>
+    </group>
+</vector>
