@@ -10,15 +10,19 @@ bool _isDesktopFullScreen = false;
 
 void enterDesktopFullScreen({bool inAppFullScreen = false}) {
   if (!inAppFullScreen && !_isDesktopFullScreen) {
-    WindowController.instance.window?.isFullScreen = _isDesktopFullScreen =
-        true;
+    _isDesktopFullScreen = true;
+    WindowController.instance
+      ..setFullScreenState(true)
+      ..window?.isFullScreen = true;
   }
 }
 
 void exitDesktopFullScreen() {
   if (_isDesktopFullScreen) {
-    WindowController.instance.window?.isFullScreen = _isDesktopFullScreen =
-        false;
+    _isDesktopFullScreen = false;
+    WindowController.instance
+      ..setFullScreenState(false)
+      ..window?.isFullScreen = false;
   }
 }
 

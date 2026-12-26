@@ -52,9 +52,12 @@ import 'package:path/path.dart' as path;
 
 List<SettingsModel> get styleSettings => [
   if (PlatformUtils.isDesktop) ...[
-    const SwitchModel(
+    SwitchModel(
       title: '显示窗口标题栏',
-      leading: Icon(Icons.window),
+      subtitle: Platform.isMacOS
+          ? '关闭后内容延伸至标题栏下方，保留系统控制按钮'
+          : '关闭后改用内置 MD3 融合标题栏，支持拖动与窗口控制',
+      leading: const Icon(Icons.window),
       setKey: SettingBoxKey.showWindowTitleBar,
       defaultVal: true,
       needReboot: true,
