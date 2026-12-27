@@ -265,16 +265,41 @@ class VideoDetailController extends GetxController
   late bool isExpanding = false;
   late bool isCollapsing = false;
 
-  late double minVideoHeight;
+  final RxDouble _minVideoHeight = 0.0.obs;
+  double get minVideoHeight => _minVideoHeight.value;
+  set minVideoHeight(double value) {
+    if (_minVideoHeight.value != value) {
+      _minVideoHeight.value = value;
+    }
+  }
+
   late double maxVideoHeight;
-  late double videoHeight;
-  late double animHeight;
+
+  final RxDouble _videoHeight = 0.0.obs;
+  double get videoHeight => _videoHeight.value;
+  set videoHeight(double value) {
+    if (_videoHeight.value != value) {
+      _videoHeight.value = value;
+    }
+  }
+
+  final RxDouble _animHeight = 0.0.obs;
+  double get animHeight => _animHeight.value;
+  set animHeight(double value) {
+    if (_animHeight.value != value) {
+      _animHeight.value = value;
+    }
+  }
 
   final RxnDouble videoAspectRatio = RxnDouble(null);
   final RxnDouble paneOverrideRatio = RxnDouble(null);
   double? _baseMinVideoHeight;
   bool _hasVideoHeightMetrics = false;
   bool _portraitFitHeightActive = false;
+  bool _fitHeightAnimating = false;
+  double _fitAnimCurrentHeight = 0;
+  double _fitAnimTargetHeight = 0;
+  AnimationController? _fitHeightAnimController;
   ValueListenable<Rect?>? _videoRectListenable;
   VideoController? _videoRectController;
   StreamSubscription<VideoParams>? _videoParamsSubscription;
@@ -345,15 +370,20 @@ class VideoDetailController extends GetxController
     required double maxHeight,
     required bool isPortraitScreen,
   }) {
+    final previousContainerWidth = _containerWidth;
     _containerWidth = containerWidth;
     _baseMinVideoHeight = minHeight;
+    maxVideoHeight = maxHeight;
     isPortrait = isPortraitScreen;
-    if (!_hasVideoHeightMetrics) {
+    if (!_hasVideoHeightMetrics ||
+        (previousContainerWidth != containerWidth &&
+            _scrollCtr?.hasClients != true)) {
       _hasVideoHeightMetrics = true;
       minVideoHeight = minHeight;
-      maxVideoHeight = maxHeight;
       final double initHeight = isVertical.value ? maxHeight : minHeight;
       videoHeight = initHeight;
+      _fitHeightAnimController?.stop();
+      _fitHeightAnimating = false;
     }
     refreshBlackBarFitRatio();
     syncVideoHeightAfterRatioChange();
@@ -490,9 +520,6 @@ class VideoDetailController extends GetxController
   void syncVideoHeightAfterRatioChange() {
     if (!_hasVideoHeightMetrics || minVideoHeight <= 0) return;
     _setVideoHeight();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!isClosed) scrollKey.currentState?.refresh();
-    });
   }
 
   @pragma('vm:notify-debugger-on-exception')
@@ -504,6 +531,8 @@ class VideoDetailController extends GetxController
         minVideoHeight = _baseMinVideoHeight ?? minVideoHeight;
         if (_portraitFitHeightActive) {
           _portraitFitHeightActive = false;
+          _fitHeightAnimController?.stop();
+          _fitHeightAnimating = false;
           isExpanding = false;
           isCollapsing = false;
           videoHeight =
@@ -513,7 +542,7 @@ class VideoDetailController extends GetxController
         return;
       }
       _portraitFitHeightActive = true;
-      _setFitVideoHeight(ratio!);
+      _setFitVideoHeight(ratio!, animate: _scrollCtr?.hasClients == true);
     } catch (_) {}
   }
 
@@ -594,7 +623,7 @@ class VideoDetailController extends GetxController
     } catch (_) {}
   }
 
-  void _setFitVideoHeight(double ratio) {
+  void _setFitVideoHeight(double ratio, {required bool animate}) {
     try {
       final double horizontalHeight =
           VideoBlackBarGeometry.computePortraitVideoHeight(
@@ -602,12 +631,42 @@ class VideoDetailController extends GetxController
         ratio: ratio,
         maxVideoHeight: maxVideoHeight,
       );
-      minVideoHeight = horizontalHeight;
+      final oldVideoHeight = videoHeight;
       isExpanding = false;
       isCollapsing = false;
-      videoHeight = horizontalHeight;
       isVertical.value = false;
+      if (!animate || (oldVideoHeight - horizontalHeight).abs() < 0.5) {
+        _fitHeightAnimController?.stop();
+        _fitHeightAnimating = false;
+        minVideoHeight = horizontalHeight;
+        videoHeight = horizontalHeight;
+        return;
+      }
+      _fitAnimCurrentHeight = oldVideoHeight;
+      _fitAnimTargetHeight = horizontalHeight;
+      minVideoHeight = oldVideoHeight;
+      _fitHeightAnimating = true;
+      (_fitHeightAnimController ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 200),
+      )..addListener(_onFitHeightAnimTick)).forward(from: 0);
     } catch (_) {}
+  }
+
+  void _onFitHeightAnimTick() {
+    if (!_fitHeightAnimating || isClosed) return;
+    final progress = (_fitHeightAnimController?.value ?? 1).clamp(0.0, 1.0);
+    final t = Curves.easeOutCubic.transform(progress);
+    final height =
+        _fitAnimCurrentHeight +
+        (_fitAnimTargetHeight - _fitAnimCurrentHeight) * t;
+    _fitAnimCurrentHeight = height;
+    videoHeight = height;
+    minVideoHeight = progress >= 1 ? _fitAnimTargetHeight : height;
+    if (progress >= 1) {
+      _fitHeightAnimating = false;
+      minVideoHeight = _fitAnimTargetHeight;
+    }
   }
 
   double? get _firstVideoWidth {
@@ -2185,6 +2244,11 @@ class VideoDetailController extends GetxController
       ?..removeListener(_animListener)
       ..dispose();
     animController = null;
+    _fitHeightAnimController
+      ?..removeListener(_onFitHeightAnimTick)
+      ..dispose();
+    _fitHeightAnimController = null;
+    _fitHeightAnimating = false;
     subtitles.clear();
     vttSubtitles.clear();
     _acceptingAudioSync = false;

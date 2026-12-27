@@ -575,7 +575,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         videoDetailController.syncVideoHeightAfterRatioChange();
       }),
       ever<bool>(PlPlayerController.adaptiveHorizontalBlackBar, (_) {
-        videoDetailController.refreshBlackBarFitRatio();
+        videoDetailController.syncVideoHeightAfterRatioChange();
       }),
       ever<bool>(videoDetailController.plPlayerController.isFullScreen, (_) {
         videoDetailController.syncVideoHeightAfterRatioChange();
@@ -1323,12 +1323,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final minVideoHeight = shortestSide / Style.aspectRatio16x9;
     final maxVideoHeight = max(size.longestSide * 0.65, shortestSide);
     isPortrait = maxHeight >= maxWidth;
-    videoDetailController
-      ..minVideoHeight = minVideoHeight
-      ..maxVideoHeight = maxVideoHeight
-      ..videoHeight = videoDetailController.isVertical.value
-          ? maxVideoHeight
-          : minVideoHeight;
     videoDetailController.updateViewportMetrics(
       containerWidth: size.width,
       minHeight: minVideoHeight,
@@ -1418,7 +1412,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             headerSliverBuilder: (context, innerBoxIsScrolled) {
               return [
                 Obx(() {
-                  videoDetailController.videoAspectRatio.value;
                   final height = isFullScreen || !isPortrait
                       ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
                       : videoDetailController.isExpanding ||
@@ -1426,38 +1419,38 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       ? videoDetailController.animHeight
                       : videoDetailController.videoHeight;
                   return VideoHeader(
-                  minExtent: kToolbarHeight,
-                  maxExtent: height,
-                  minVideoHeight: videoDetailController.minVideoHeight,
-                  onScrollRatioChanged: videoDetailController.scrollRatio.call,
-                  child: Stack(
-                    clipBehavior: .none,
-                    children: [
-                      // 溢出垫层，解决预测性返回缩放动画时的亚像素白缝
-                      const Positioned(
-                        top: -1,
-                        left: 0,
-                        right: 0,
-                        height: 2,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: Colors.black),
-                        ),
-                      ),
-                      SizedBox(
-                        width: maxWidth,
-                        height: height,
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(color: Colors.black),
-                          child: videoPlayer(
-                            width: maxWidth,
-                            height: height,
+                    minExtent: kToolbarHeight,
+                    maxExtent: height,
+                    minVideoHeight: videoDetailController.minVideoHeight,
+                    onScrollRatioChanged: videoDetailController.scrollRatio.call,
+                    child: Stack(
+                      clipBehavior: .none,
+                      children: [
+                        // 溢出垫层，解决预测性返回缩放动画时的亚像素白缝
+                        const Positioned(
+                          top: -1,
+                          left: 0,
+                          right: 0,
+                          height: 2,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: Colors.black),
                           ),
                         ),
-                      ),
-                      _buildHeaderOverlay(),
-                    ],
-                  ),
-                );
+                        SizedBox(
+                          width: maxWidth,
+                          height: height,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(color: Colors.black),
+                            child: videoPlayer(
+                              width: maxWidth,
+                              height: height,
+                            ),
+                          ),
+                        ),
+                        _buildHeaderOverlay(),
+                      ],
+                    ),
+                  );
                 }),
               ];
             },
