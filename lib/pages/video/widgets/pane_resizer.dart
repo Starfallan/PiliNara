@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:PiliPlus/pages/video/models/black_bar_geometry.dart';
 import 'package:PiliPlus/pages/video/models/pane_geometry.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +19,9 @@ class VideoPaneResizer extends StatefulWidget {
     required this.saveShowDragHandle,
     required this.onSaveError,
     required this.builder,
+    this.fitRatio,
+    this.overrideRatio,
+    this.onOverrideRatioChanged,
   });
 
   final bool enabled;
@@ -30,6 +34,9 @@ class VideoPaneResizer extends StatefulWidget {
   final Future<void> Function(bool) saveShowDragHandle;
   final VoidCallback onSaveError;
   final Widget Function(double width, Size size, bool highlightRightPane) builder;
+  final double? fitRatio;
+  final double? overrideRatio;
+  final ValueChanged<double?>? onOverrideRatioChanged;
 
   @override
   State<VideoPaneResizer> createState() => VideoPaneResizerState();
@@ -55,10 +62,37 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
   bool _interrupted = false;
   VideoPaneGeometry? _geometry;
   DialogRoute<void>? _dialog;
+  double? _fitPreviewWidth;
+  bool _fitRestoreAutoDraft = false;
 
   bool get canAdjust => mounted && widget.enabled &&
       (_geometry?.canResize ?? false);
   double? get _ratio => _editing ? _draftRatio : _savedRatio;
+  bool get _isFitMode => widget.fitRatio != null;
+
+  double _autoFitLeftWidth(VideoPaneGeometry geometry) {
+    final fitRatio = widget.fitRatio;
+    if (fitRatio == null) return geometry.leftWidth(_savedRatio);
+    return VideoBlackBarGeometry.computeLandscapeFit(
+      totalWidth: geometry.width,
+      totalHeight: geometry.height,
+      baseLeftWidth: geometry.leftWidth(_savedRatio),
+      ratio: fitRatio,
+      minRightWidth: widget.minRightWidth,
+    ).leftColumnWidth;
+  }
+
+  double _fitTargetLeftWidth(VideoPaneGeometry geometry) {
+    final preview = _fitPreviewWidth;
+    if (_editing && preview != null) {
+      return preview.clamp(0.0, geometry.width).toDouble();
+    }
+    final override = widget.overrideRatio;
+    return override != null
+        ? geometry.leftWidth(override)
+        : _autoFitLeftWidth(geometry);
+  }
+
   bool get _showDragHandle => _editing && _draftShowDragHandle != null
       ? _draftShowDragHandle!
       : _savedShowDragHandle;
@@ -100,8 +134,11 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
     _editing = false;
     _dragging = false;
     _pressed = false;
+    _draftRatio = null;
     _draftShowDragHandle = null;
     _interrupted = true;
+    _fitPreviewWidth = null;
+    _fitRestoreAutoDraft = false;
     final dialog = _dialog;
     _dialog = null;
     if (dialog != null) {
@@ -137,10 +174,20 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
   Future<void> _finishDrag() async {
     if (!_dragging) return;
     final ratio = _draftRatio;
+    _fitPreviewWidth = null;
+    _fitRestoreAutoDraft = false;
     setState(() {
       _dragging = false;
       _pressed = false;
+      if (_isFitMode) {
+        _editing = false;
+        _draftRatio = null;
+      }
     });
+    if (_isFitMode) {
+      widget.onOverrideRatioChanged?.call(ratio);
+      return;
+    }
     try {
       await _save(ratio);
     } catch (_) {
@@ -154,10 +201,15 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
     if (!canAdjust || _dialog != null || _saving || _dragging) return;
     final geometry = _geometry!;
     final isMobile = _isMobile(context);
+    _fitPreviewWidth = null;
+    _fitRestoreAutoDraft = false;
+    final initialRatio = _isFitMode
+        ? geometry.ratioForWidth(_fitTargetLeftWidth(geometry))
+        : _savedRatio;
     setState(() {
       _savedRatio = widget.readRatio();
       _savedShowDragHandle = widget.readShowDragHandle();
-      _draftRatio = _savedRatio;
+      _draftRatio = initialRatio;
       _draftShowDragHandle = _savedShowDragHandle;
       _editing = true;
     });
@@ -170,12 +222,29 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: (context) => _PaneRatioDialog(
         geometry: geometry,
-        initialRatio: _savedRatio,
+        initialRatio: initialRatio,
+        autoFitRatio: _isFitMode
+            ? geometry.ratioForWidth(_autoFitLeftWidth(geometry))
+            : null,
         isMobile: isMobile,
         initialShowDragHandle: _savedShowDragHandle,
         onPreview: (ratio) {
           if (mounted && identical(_dialog, dialog)) {
-            setState(() => _draftRatio = ratio);
+            setState(() {
+              if (_isFitMode) {
+                if (ratio == null) {
+                  _fitRestoreAutoDraft = true;
+                  _fitPreviewWidth = _autoFitLeftWidth(geometry);
+                  _draftRatio = geometry.ratioForWidth(_fitPreviewWidth!);
+                } else {
+                  _fitRestoreAutoDraft = false;
+                  _fitPreviewWidth = geometry.leftWidth(ratio);
+                  _draftRatio = ratio;
+                }
+              } else {
+                _draftRatio = ratio;
+              }
+            });
           }
         },
         onPreviewShowDragHandle: (show) {
@@ -185,6 +254,20 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
         },
         onSave: (ratio, showDragHandle) async {
           if (!canAdjust || !identical(_dialog, dialog)) return;
+          if (_isFitMode) {
+            final nextOverride = _fitRestoreAutoDraft
+                ? null
+                : (_draftRatio ?? ratio);
+            _fitPreviewWidth = null;
+            _fitRestoreAutoDraft = false;
+            setState(() {
+              _editing = false;
+              _draftRatio = null;
+            });
+            widget.onOverrideRatioChanged?.call(nextOverride);
+            if (dialog.isCurrent) dialog.navigator?.pop();
+            return;
+          }
           await _save(
             ratio,
             showDragHandle: isMobile ? showDragHandle : null,
@@ -198,6 +281,8 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
       await navigator.push(dialog);
     } finally {
       if (mounted && identical(_dialog, dialog)) {
+        _fitPreviewWidth = null;
+        _fitRestoreAutoDraft = false;
         setState(() {
           _dialog = null;
           _editing = false;
@@ -243,14 +328,24 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
             _draftRatio = geometry.ratioForWidth(width);
             _dragOrigin = details.globalPosition.dx;
             _dragWidth = width;
+            if (_isFitMode) {
+              _fitPreviewWidth = width;
+              _fitRestoreAutoDraft = false;
+            }
           });
         },
         onHorizontalDragUpdate: (details) {
           if (!_dragging) return;
+          final nextWidth =
+              _dragWidth + details.globalPosition.dx - _dragOrigin;
           setState(() {
-            _draftRatio = geometry.ratioForWidth(
-              _dragWidth + details.globalPosition.dx - _dragOrigin,
-            );
+            _draftRatio = geometry.ratioForWidth(nextWidth);
+            if (_isFitMode) {
+              _fitPreviewWidth = nextWidth
+                  .clamp(0.0, geometry.width)
+                  .toDouble();
+              _fitRestoreAutoDraft = false;
+            }
           });
         },
         onHorizontalDragEnd: (_) => _finishDrag(),
@@ -273,6 +368,7 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
         minIntroHeight: widget.hasIntro
             ? VideoPaneGeometry.defaultMinIntroHeight
             : 0,
+        videoAspectRatio: widget.fitRatio ?? VideoPaneGeometry.aspectRatio,
       );
       if (_geometry case final previous?) {
         if (!geometry.sameBounds(previous)) _cancelEditing();
@@ -281,116 +377,161 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
       final active = canAdjust;
       final isMobile = _isMobile(context);
       if (!active || isMobile) _clearHover();
-      final width = active ? geometry.leftWidth(_ratio) : widget.automaticWidth;
-      final colorScheme = Theme.of(context).colorScheme;
-      final mobileHandleVisible = active && isMobile && _showDragHandle;
-      final mobileHandleActive = mobileHandleVisible && (_pressed || _dragging);
-      Widget? overlay;
-      if (active && !isMobile) {
-        final highlighted = _hovered || _pressed || _dragging;
-        overlay = Positioned(
-          left: width,
-          top: 0,
-          bottom: 0,
-          width: 10,
-          child: SizedBox(
-            height: constraints.maxHeight,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeLeftRight,
-              onEnter: (_) => _startHover(),
-              onExit: (_) => setState(_clearHover),
-              child: _buildDragInteractive(
-                geometry: geometry,
-                width: width,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      child: AnimatedContainer(
-                        key: const ValueKey('video-pane-line'),
-                        duration: _pressed || _dragging
-                            ? Duration.zero
-                            : const Duration(milliseconds: 100),
-                        curve: Curves.easeOut,
-                        width: highlighted ? 2 : 1,
-                        color: highlighted
-                            ? colorScheme.primary
-                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      } else if (mobileHandleVisible) {
-        final hitLeft = (width - 8.0)
-            .clamp(0.0, math.max(0.0, constraints.maxWidth - _mobileHitWidth))
-            .toDouble();
-        final hitTop = math.max(
-          0.0,
-          (constraints.maxHeight - _mobileHitHeight) / 2,
-        );
-        final pillCenterX = (width + 4.0 - hitLeft)
-            .clamp(4.0, _mobileHitWidth - 4.0)
-            .toDouble();
-        overlay = Positioned(
-          left: hitLeft,
-          top: hitTop,
-          width: _mobileHitWidth,
-          height: _mobileHitHeight,
-          child: _buildDragInteractive(
-            geometry: geometry,
-            width: width,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: pillCenterX - 4,
-                  top: 0,
-                  bottom: 0,
-                  width: 8,
-                  child: Center(
-                    child: AnimatedContainer(
-                      key: const ValueKey('video-pane-handle'),
-                      duration: const Duration(milliseconds: 220),
-                      curve: mobileHandleActive
-                          ? Curves.easeOutBack
-                          : Curves.easeOutCubic,
-                      width: mobileHandleActive ? 5 : 3,
-                      height: mobileHandleActive ? 44 : 28,
-                      decoration: BoxDecoration(
-                        color: mobileHandleActive
-                            ? colorScheme.primary
-                            : colorScheme.outline.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      if (!_isFitMode) {
+        final width = active
+            ? geometry.leftWidth(_ratio)
+            : widget.automaticWidth;
+        return _buildBody(
+          width: width,
+          geometry: geometry,
+          active: active,
+          isMobile: isMobile,
+          constraints: constraints,
         );
       }
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          widget.builder(width, constraints.biggest, mobileHandleActive),
-          ?overlay,
-        ],
+      final targetWidth = active
+          ? _fitTargetLeftWidth(geometry)
+          : widget.automaticWidth;
+      if (!active || _editing) {
+        return _buildBody(
+          width: targetWidth,
+          geometry: geometry,
+          active: active,
+          isMobile: isMobile,
+          constraints: constraints,
+        );
+      }
+      return TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: targetWidth),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        builder: (context, width, _) => _buildBody(
+          width: width,
+          geometry: geometry,
+          active: active,
+          isMobile: isMobile,
+          constraints: constraints,
+        ),
       );
     },
   );
+
+  Widget _buildBody({
+    required double width,
+    required VideoPaneGeometry geometry,
+    required bool active,
+    required bool isMobile,
+    required BoxConstraints constraints,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final mobileHandleVisible = active && isMobile && _showDragHandle;
+    final mobileHandleActive = mobileHandleVisible && (_pressed || _dragging);
+    Widget? overlay;
+    if (active && !isMobile) {
+      final highlighted = _hovered || _pressed || _dragging;
+      overlay = Positioned(
+        left: width,
+        top: 0,
+        bottom: 0,
+        width: 10,
+        child: SizedBox(
+          height: constraints.maxHeight,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.resizeLeftRight,
+            onEnter: (_) => _startHover(),
+            onExit: (_) => setState(_clearHover),
+            child: _buildDragInteractive(
+              geometry: geometry,
+              width: width,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: AnimatedContainer(
+                      key: const ValueKey('video-pane-line'),
+                      duration: _pressed || _dragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 100),
+                      curve: Curves.easeOut,
+                      width: highlighted ? 2 : 1,
+                      color: highlighted
+                          ? colorScheme.primary
+                          : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (mobileHandleVisible) {
+      final hitLeft = (width - 8.0)
+          .clamp(0.0, math.max(0.0, constraints.maxWidth - _mobileHitWidth))
+          .toDouble();
+      final hitTop = math.max(
+        0.0,
+        (constraints.maxHeight - _mobileHitHeight) / 2,
+      );
+      final pillCenterX = (width + 4.0 - hitLeft)
+          .clamp(4.0, _mobileHitWidth - 4.0)
+          .toDouble();
+      overlay = Positioned(
+        left: hitLeft,
+        top: hitTop,
+        width: _mobileHitWidth,
+        height: _mobileHitHeight,
+        child: _buildDragInteractive(
+          geometry: geometry,
+          width: width,
+          child: Stack(
+            children: [
+              Positioned(
+                left: pillCenterX - 4,
+                top: 0,
+                bottom: 0,
+                width: 8,
+                child: Center(
+                  child: AnimatedContainer(
+                    key: const ValueKey('video-pane-handle'),
+                    duration: const Duration(milliseconds: 220),
+                    curve: mobileHandleActive
+                        ? Curves.easeOutBack
+                        : Curves.easeOutCubic,
+                    width: mobileHandleActive ? 5 : 3,
+                    height: mobileHandleActive ? 44 : 28,
+                    decoration: BoxDecoration(
+                      color: mobileHandleActive
+                          ? colorScheme.primary
+                          : colorScheme.outline.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.builder(width, constraints.biggest, mobileHandleActive),
+        ?overlay,
+      ],
+    );
+  }
 }
 
 class _PaneRatioDialog extends StatefulWidget {
   const _PaneRatioDialog({
     required this.geometry,
     required this.initialRatio,
+    required this.autoFitRatio,
     required this.isMobile,
     required this.initialShowDragHandle,
     required this.onPreview,
@@ -400,6 +541,7 @@ class _PaneRatioDialog extends StatefulWidget {
 
   final VideoPaneGeometry geometry;
   final double? initialRatio;
+  final double? autoFitRatio;
   final bool isMobile;
   final bool initialShowDragHandle;
   final ValueChanged<double?> onPreview;
@@ -413,6 +555,7 @@ class _PaneRatioDialog extends StatefulWidget {
 class _PaneRatioDialogState extends State<_PaneRatioDialog> {
   late double? _ratio = widget.initialRatio;
   late bool _showDragHandle = widget.initialShowDragHandle;
+  bool _restoredAuto = false;
   bool _saving = false;
   bool _failed = false;
 
@@ -430,8 +573,13 @@ class _PaneRatioDialogState extends State<_PaneRatioDialog> {
   @override
   Widget build(BuildContext context) {
     final geometry = widget.geometry;
-    final value = geometry.leftWidth(_ratio) / geometry.width;
+    final value = (geometry.leftWidth(_ratio) / geometry.width)
+        .clamp(geometry.minRatio, geometry.maxRatio)
+        .toDouble();
     final percent = (value * 100).round();
+    final isDefault = widget.autoFitRatio != null
+        ? _restoredAuto
+        : _ratio == null;
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
@@ -443,7 +591,7 @@ class _PaneRatioDialogState extends State<_PaneRatioDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('${_ratio == null ? '默认 · ' : ''}左侧 $percent% · 右侧 ${100 - percent}%'),
+              Text('${isDefault ? '默认 · ' : ''}左侧 $percent% · 右侧 ${100 - percent}%'),
               Slider(
                 autofocus: true,
                 min: geometry.minRatio,
@@ -452,7 +600,10 @@ class _PaneRatioDialogState extends State<_PaneRatioDialog> {
                 label: '$percent%',
                 semanticFormatterCallback: (value) => '左侧 ${(value * 100).round()}%',
                 onChanged: _saving ? null : (value) {
-                  setState(() => _ratio = value);
+                  setState(() {
+                    _ratio = value;
+                    _restoredAuto = false;
+                  });
                   widget.onPreview(value);
                 },
               ),
@@ -480,10 +631,24 @@ class _PaneRatioDialogState extends State<_PaneRatioDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: _saving ? null : () {
-              setState(() => _ratio = null);
-              widget.onPreview(null);
-            },
+            onPressed: _saving
+                ? null
+                : () {
+                    final autoRatio = widget.autoFitRatio;
+                    if (autoRatio != null) {
+                      setState(() {
+                        _ratio = autoRatio;
+                        _restoredAuto = true;
+                      });
+                      widget.onPreview(null);
+                    } else {
+                      setState(() {
+                        _ratio = null;
+                        _restoredAuto = true;
+                      });
+                      widget.onPreview(null);
+                    }
+                  },
             child: const Text('恢复默认'),
           ),
           TextButton(

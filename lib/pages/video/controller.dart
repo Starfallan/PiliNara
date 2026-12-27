@@ -49,6 +49,7 @@ import 'package:PiliPlus/pages/danmaku/mask/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/pages/video/download_panel/view.dart';
+import 'package:PiliPlus/pages/video/models/black_bar_geometry.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/medialist/view.dart';
@@ -61,6 +62,7 @@ import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/playback_resume.dart';
 import 'package:PiliPlus/services/download/download_library_service.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
@@ -86,13 +88,15 @@ import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show Options;
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart'
     show ExtendedNestedScrollViewState;
-import 'package:flutter/foundation.dart' show kDebugMode, compute;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, kDebugMode, compute;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' hide Subtitle;
+import 'package:media_kit_video/media_kit_video.dart' show VideoController;
 import 'package:path/path.dart' as path;
 
 typedef SubtitleData = ({bool isData, String id});
@@ -217,13 +221,16 @@ class VideoDetailController extends GetxController
   double? brightness;
 
   int? _rotate = PlatformUtils.isDesktop ? 0 : null;
+  final RxInt rotateDegrees = (PlatformUtils.isDesktop ? 0 : 0).obs;
   int calcRotate(int value) => (_rotate! + value) % 360;
   set rotate(int value) {
     if (_rotate == value) return;
     final player = plPlayerController.videoPlayerController;
     if (player == null) return;
     _rotate = value;
+    rotateDegrees.value = value;
     player.setProperty('video-rotate', _rotate.toString());
+    syncVideoHeightAfterRatioChange();
   }
 
   late final headerCtrKey = GlobalKey<TimeBatteryMixin>();
@@ -262,6 +269,16 @@ class VideoDetailController extends GetxController
   late double maxVideoHeight;
   late double videoHeight;
   late double animHeight;
+
+  final RxnDouble videoAspectRatio = RxnDouble(null);
+  final RxnDouble paneOverrideRatio = RxnDouble(null);
+  double? _baseMinVideoHeight;
+  bool _hasVideoHeightMetrics = false;
+  ValueListenable<Rect?>? _videoRectListenable;
+  VideoController? _videoRectController;
+  StreamSubscription<VideoParams>? _videoParamsSubscription;
+  Player? _videoParamsPlayer;
+  bool _sourceVideoParamsReady = false;
 
   AnimationController? animController;
   AnimationController get animationController =>
@@ -312,89 +329,277 @@ class VideoDetailController extends GetxController
     return true;
   }
 
+  bool get shouldApplyLandscapeBlackBar =>
+      PlPlayerController.adaptiveHorizontalBlackBar.value &&
+      plPlayerController.videoFit.value == VideoFitType.contain &&
+      !plPlayerController.isFullScreen.value &&
+      !plPlayerController.isDesktopPip &&
+      !plPlayerController.isPipMode &&
+      !plPlayerController.isNativePip.value &&
+      rotateDegrees.value % 180 == 0;
+
+  void updateViewportMetrics({
+    required double containerWidth,
+    required double minHeight,
+    required double maxHeight,
+    required bool isPortraitScreen,
+  }) {
+    _containerWidth = containerWidth;
+    _baseMinVideoHeight = minHeight;
+    isPortrait = isPortraitScreen;
+    if (!_hasVideoHeightMetrics) {
+      _hasVideoHeightMetrics = true;
+      minVideoHeight = minHeight;
+      maxVideoHeight = maxHeight;
+      final double initHeight = isVertical.value ? maxHeight : minHeight;
+      videoHeight = initHeight;
+    }
+    refreshBlackBarFitRatio();
+    syncVideoHeightAfterRatioChange();
+  }
+
+  double _containerWidth = 0;
+
+  void ensureBlackBarSubscriptions() {
+    final videoController = plPlayerController.videoController;
+    if (!identical(_videoRectController, videoController)) {
+      _videoRectListenable?.removeListener(_onVideoRectChanged);
+      _videoRectListenable = null;
+      _videoRectController = videoController;
+      if (videoController != null) {
+        _videoRectListenable = videoController.rect;
+        videoController.rect.addListener(_onVideoRectChanged);
+      }
+    }
+    final player = plPlayerController.videoPlayerController;
+    if (!identical(_videoParamsPlayer, player)) {
+      _videoParamsSubscription?.cancel();
+      _videoParamsSubscription = null;
+      _videoParamsPlayer = player;
+      _sourceVideoParamsReady = false;
+      if (player != null) {
+        _videoParamsSubscription = player.stream.videoParams.listen((params) {
+          if (isClosed || _videoParamsPlayer != player) return;
+          final width = params.dw ?? params.w;
+          final height = params.dh ?? params.h;
+          if (width != null && height != null && width > 1 && height > 1) {
+            _sourceVideoParamsReady = true;
+            _refreshBlackBarRatio();
+          } else if (params.dw == null) {
+            _sourceVideoParamsReady = false;
+            _refreshBlackBarRatio(forceNotify: true);
+          }
+        });
+      }
+    }
+  }
+
+  void _onVideoRectChanged() {
+    if (isClosed || !_sourceVideoParamsReady) return;
+    _refreshBlackBarRatio();
+  }
+
+  void _unbindBlackBarSubscriptions() {
+    _videoRectListenable?.removeListener(_onVideoRectChanged);
+    _videoRectListenable = null;
+    _videoRectController = null;
+    _videoParamsSubscription?.cancel();
+    _videoParamsSubscription = null;
+    _videoParamsPlayer = null;
+  }
+
+  (double, double)? _metadataDimensions() {
+    try {
+      if (isUgc && !isFileSource) {
+        final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
+          (e) => e.cid == cid.value,
+        );
+        final dim = part?.dimension;
+        if (dim?.width != null && dim?.height != null) {
+          return (dim!.width!.toDouble(), dim.height!.toDouble());
+        }
+      } else if (!isFileSource) {
+        final ep = pgcIntroCtr.episodes.firstWhereOrNull(
+          (e) => e.cid == cid.value,
+        );
+        final dim = ep?.dimension;
+        if (dim?.width != null && dim?.height != null) {
+          return (dim!.width!.toDouble(), dim.height!.toDouble());
+        }
+      }
+      final w = _firstVideoWidth;
+      final h = _firstVideoHeight;
+      if (w != null && h != null) return (w, h);
+    } catch (_) {}
+    return null;
+  }
+
+  double? _resolveBlackBarRatio() {
+    ensureBlackBarSubscriptions();
+    final rect = _sourceVideoParamsReady
+        ? _videoRectController?.rect.value
+        : null;
+    final meta = _metadataDimensions();
+    final streamW = _firstVideoWidth;
+    final streamH = _firstVideoHeight;
+    return VideoBlackBarGeometry.resolveDisplayAspectRatio(
+      rectWidth: rect?.width,
+      rectHeight: rect?.height,
+      dimensionWidth: meta?.$1,
+      dimensionHeight: meta?.$2,
+      streamWidth: streamW,
+      streamHeight: streamH,
+    );
+  }
+
+  void _refreshBlackBarRatio({bool forceNotify = false}) {
+    final candidate = _resolveBlackBarRatio();
+    final previous = videoAspectRatio.value;
+    if (previous != null &&
+        candidate != null &&
+        ((candidate - previous) / previous).abs() <
+            VideoBlackBarGeometry.ratioTolerance) {
+      if (forceNotify) {
+        videoAspectRatio.refresh();
+      }
+      return;
+    }
+    videoAspectRatio.value = candidate;
+    syncVideoHeightAfterRatioChange();
+  }
+
+  void refreshBlackBarFitRatio() => _refreshBlackBarRatio(forceNotify: true);
+
+  void setPaneOverrideRatio(double? value) {
+    paneOverrideRatio.value = value;
+  }
+
+  void _resetFitForNewSource() {
+    paneOverrideRatio.value = null;
+    _sourceVideoParamsReady = false;
+    videoAspectRatio.value = _resolveBlackBarRatio();
+    syncVideoHeightAfterRatioChange();
+  }
+
+  bool portraitBlackBarHeightActive(double? ratio) =>
+      isPortrait &&
+      shouldApplyLandscapeBlackBar &&
+      VideoBlackBarGeometry.shouldFitLandscapeRatio(ratio);
+
+  void syncVideoHeightAfterRatioChange() {
+    if (!_hasVideoHeightMetrics || minVideoHeight <= 0) return;
+    _setVideoHeight();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isClosed) scrollKey.currentState?.refresh();
+    });
+  }
+
   @pragma('vm:notify-debugger-on-exception')
   void _setVideoHeight() {
     try {
-      var width = firstVideo.width;
-      var height = firstVideo.height;
-      if (width == null || height == null) {
-        if (isUgc && !isFileSource) {
-          final cid = this.cid.value;
+      final ratio = _resolveBlackBarRatio();
+      videoAspectRatio.value = ratio;
+      double width;
+      double height;
+      if (ratio != null) {
+        width = ratio * 1000;
+        height = 1000.0;
+      } else {
+        var w = _firstVideoWidth;
+        var h = _firstVideoHeight;
+        if ((w == null || h == null || w <= 1 || h <= 1) &&
+            isUgc &&
+            !isFileSource) {
           final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
-            (e) => e.cid == cid,
+            (e) => e.cid == cid.value,
           );
-          if (part != null) {
-            final dimension = part.dimension!;
-            width = dimension.width!;
-            height = dimension.height!;
-          } else {
-            return;
-          }
-        } else {
-          return;
+          final dim = part?.dimension;
+          w = dim?.width?.toDouble();
+          h = dim?.height?.toDouble();
         }
+        if (w == null || h == null || w <= 0 || h <= 0) return;
+        width = w;
+        height = h;
       }
-      final isVertical = height > width;
+
+      final bool nextIsVertical = height > width;
+      final bool fitPortrait = portraitBlackBarHeightActive(ratio);
+      final double horizontalHeight = fitPortrait
+          ? VideoBlackBarGeometry.computePortraitVideoHeight(
+              width: _containerWidth,
+              ratio: ratio!,
+              maxVideoHeight: maxVideoHeight,
+            )
+          : (_baseMinVideoHeight ?? minVideoHeight);
+      minVideoHeight = horizontalHeight;
+      final double targetHeight = nextIsVertical ? maxVideoHeight : horizontalHeight;
+      final bool orientationChanged = isVertical.value != nextIsVertical;
+
       if (_scrollCtr?.hasClients != true) {
-        videoHeight = isVertical ? maxVideoHeight : minVideoHeight;
-        if (this.isVertical.value != isVertical) {
-          this.isVertical.value = isVertical;
-          _needAnimOnDimensionChanged(isVertical);
+        videoHeight = targetHeight;
+        isVertical.value = nextIsVertical;
+        if (orientationChanged) {
+          _needAnimOnDimensionChanged(nextIsVertical);
         }
         return;
       }
-      if (this.isVertical.value != isVertical) {
-        this.isVertical.value = isVertical;
-        double videoHeight = isVertical ? maxVideoHeight : minVideoHeight;
-        if (this.videoHeight != videoHeight) {
-          if (videoHeight > this.videoHeight) {
-            // current minVideoHeight
-            if (_needAnimOnDimensionChanged(isVertical)) {
+
+      final double oldVideoHeight = videoHeight;
+      if (orientationChanged || (oldVideoHeight - targetHeight).abs() >= 0.5) {
+        isVertical.value = nextIsVertical;
+        if (targetHeight > oldVideoHeight) {
+          if (_needAnimOnDimensionChanged(nextIsVertical)) {
+            isExpanding = true;
+            animationController.forward(
+              from: ((horizontalHeight - scrollCtr.offset) / targetHeight).clamp(
+                0.0,
+                1.0,
+              ),
+            );
+          }
+          videoHeight = targetHeight;
+        } else {
+          final currentHeight = (oldVideoHeight - scrollCtr.offset).toPrecision(2);
+          final minPrecise = horizontalHeight.toPrecision(2);
+          if (currentHeight <= minPrecise) {
+            videoHeight = horizontalHeight;
+            if (_needAnimOnDimensionChanged(nextIsVertical)) {
               isExpanding = true;
+              animationController.forward(from: 1);
+            }
+          } else {
+            if (_needAnimOnDimensionChanged(nextIsVertical)) {
+              isCollapsing = true;
+              final denom = oldVideoHeight - horizontalHeight;
               animationController.forward(
-                from: (minVideoHeight - scrollCtr.offset) / maxVideoHeight,
+                from: (denom > 0 ? scrollCtr.offset / denom : 1.0).clamp(0.0, 1.0),
               );
             }
-            this.videoHeight = maxVideoHeight;
-          } else {
-            // current maxVideoHeight
-            final currentHeight = (maxVideoHeight - scrollCtr.offset)
-                .toPrecision(2);
-            double minVideoHeightPrecise = minVideoHeight.toPrecision(2);
-            if (currentHeight == minVideoHeightPrecise) {
-              this.videoHeight = minVideoHeight;
-              if (_needAnimOnDimensionChanged(isVertical)) {
-                isExpanding = true;
-                animationController.forward(from: 1);
-              }
-            } else if (currentHeight < minVideoHeightPrecise) {
-              // expand
-              if (_needAnimOnDimensionChanged(isVertical)) {
-                isExpanding = true;
-                animationController.forward(
-                  from: currentHeight / minVideoHeight,
-                );
-              }
-              this.videoHeight = minVideoHeight;
-            } else {
-              // collapse
-              if (_needAnimOnDimensionChanged(isVertical)) {
-                isCollapsing = true;
-                animationController.forward(
-                  from: scrollCtr.offset / (maxVideoHeight - minVideoHeight),
-                );
-              }
-              this.videoHeight = minVideoHeight;
-            }
+            videoHeight = horizontalHeight;
           }
         }
-      } else {
-        if (scrollCtr.offset != 0) {
-          isExpanding = true;
-          animationController.forward(from: 1 - scrollCtr.offset / videoHeight);
-        }
+      } else if (scrollCtr.offset != 0 && orientationChanged) {
+        isExpanding = true;
+        animationController.forward(from: 1 - scrollCtr.offset / targetHeight);
       }
+      isVertical.value = nextIsVertical;
     } catch (_) {}
+  }
+
+  double? get _firstVideoWidth {
+    try {
+      return firstVideo.width?.toDouble();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  double? get _firstVideoHeight {
+    try {
+      return firstVideo.height?.toDouble();
+    } catch (_) {
+      return null;
+    }
   }
 
   final isLoginVideo = Accounts.get(AccountType.video).isLogin;
@@ -598,6 +803,7 @@ class VideoDetailController extends GetxController
     heroTag = args['heroTag'];
     cover = RxString(args['cover'] ?? '');
     isVertical = RxBool(args['isVertical'] ?? false);
+    rotateDegrees.value = _rotate ?? 0;
 
     sourceType = args['sourceType'] ?? SourceType.normal;
     isFileSource = sourceType == SourceType.file;
@@ -1008,6 +1214,7 @@ class VideoDetailController extends GetxController
       ..buffered.value = 0;
 
     firstVideo = findVideoByQa(currentVideoQa.code, setCodecs: true);
+    _setVideoHeight();
     videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
 
     /// 根据currentAudioQa 重新设置audioUrl
@@ -1088,6 +1295,8 @@ class VideoDetailController extends GetxController
       videoType: videoType,
       onInit: () {
         videoState.value = true;
+        rotateDegrees.value = (_rotate ?? 0) % 360;
+        refreshBlackBarFitRatio();
         setSubtitle(vttSubtitlesIndex.value);
       },
       width: firstVideo.width,
@@ -1936,6 +2145,7 @@ class VideoDetailController extends GetxController
 
   void _disposeOwnedResources() {
     cancelBlockListener();
+    _unbindBlackBarSubscriptions();
     stopSkipTimer();
     _dmTrendTaskId++;
     _dmFetchTaskId++;
@@ -2022,6 +2232,7 @@ class VideoDetailController extends GetxController
     defaultST = null;
     videoUrl = null;
     audioUrl = null;
+    _resetFitForNewSource();
 
     // danmaku
     savedDanmaku = null;
