@@ -274,6 +274,7 @@ class VideoDetailController extends GetxController
   final RxnDouble paneOverrideRatio = RxnDouble(null);
   double? _baseMinVideoHeight;
   bool _hasVideoHeightMetrics = false;
+  bool _portraitFitHeightActive = false;
   ValueListenable<Rect?>? _videoRectListenable;
   VideoController? _videoRectController;
   StreamSubscription<VideoParams>? _videoParamsSubscription;
@@ -499,90 +500,113 @@ class VideoDetailController extends GetxController
     try {
       final ratio = _resolveBlackBarRatio();
       videoAspectRatio.value = ratio;
-      double width;
-      double height;
-      if (ratio != null) {
-        width = ratio * 1000;
-        height = 1000.0;
-      } else {
-        var w = _firstVideoWidth;
-        var h = _firstVideoHeight;
-        if ((w == null || h == null || w <= 1 || h <= 1) &&
-            isUgc &&
-            !isFileSource) {
+      if (!portraitBlackBarHeightActive(ratio)) {
+        minVideoHeight = _baseMinVideoHeight ?? minVideoHeight;
+        if (_portraitFitHeightActive) {
+          _portraitFitHeightActive = false;
+          isExpanding = false;
+          isCollapsing = false;
+          videoHeight =
+              isVertical.value ? maxVideoHeight : minVideoHeight;
+        }
+        _setBaselineVideoHeight();
+        return;
+      }
+      _portraitFitHeightActive = true;
+      _setFitVideoHeight(ratio!);
+    } catch (_) {}
+  }
+
+  void _setBaselineVideoHeight() {
+    try {
+      var width = _firstVideoWidth;
+      var height = _firstVideoHeight;
+      if (width == null || height == null || width <= 1 || height <= 1) {
+        if (isUgc && !isFileSource) {
           final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
             (e) => e.cid == cid.value,
           );
           final dim = part?.dimension;
-          w = dim?.width?.toDouble();
-          h = dim?.height?.toDouble();
+          width = dim?.width?.toDouble();
+          height = dim?.height?.toDouble();
+          if (width == null || height == null) return;
+        } else {
+          return;
         }
-        if (w == null || h == null || w <= 0 || h <= 0) return;
-        width = w;
-        height = h;
       }
-
-      final bool nextIsVertical = height > width;
-      final bool fitPortrait = portraitBlackBarHeightActive(ratio);
-      final double horizontalHeight = fitPortrait
-          ? VideoBlackBarGeometry.computePortraitVideoHeight(
-              width: _containerWidth,
-              ratio: ratio!,
-              maxVideoHeight: maxVideoHeight,
-            )
-          : (_baseMinVideoHeight ?? minVideoHeight);
-      minVideoHeight = horizontalHeight;
-      final double targetHeight = nextIsVertical ? maxVideoHeight : horizontalHeight;
-      final bool orientationChanged = isVertical.value != nextIsVertical;
-
+      final isVertical = height > width;
       if (_scrollCtr?.hasClients != true) {
-        videoHeight = targetHeight;
-        isVertical.value = nextIsVertical;
-        if (orientationChanged) {
-          _needAnimOnDimensionChanged(nextIsVertical);
+        videoHeight = isVertical ? maxVideoHeight : minVideoHeight;
+        if (this.isVertical.value != isVertical) {
+          this.isVertical.value = isVertical;
+          _needAnimOnDimensionChanged(isVertical);
         }
         return;
       }
-
-      final double oldVideoHeight = videoHeight;
-      if (orientationChanged || (oldVideoHeight - targetHeight).abs() >= 0.5) {
-        isVertical.value = nextIsVertical;
-        if (targetHeight > oldVideoHeight) {
-          if (_needAnimOnDimensionChanged(nextIsVertical)) {
-            isExpanding = true;
-            animationController.forward(
-              from: ((horizontalHeight - scrollCtr.offset) / targetHeight).clamp(
-                0.0,
-                1.0,
-              ),
-            );
-          }
-          videoHeight = targetHeight;
-        } else {
-          final currentHeight = (oldVideoHeight - scrollCtr.offset).toPrecision(2);
-          final minPrecise = horizontalHeight.toPrecision(2);
-          if (currentHeight <= minPrecise) {
-            videoHeight = horizontalHeight;
-            if (_needAnimOnDimensionChanged(nextIsVertical)) {
+      if (this.isVertical.value != isVertical) {
+        this.isVertical.value = isVertical;
+        final videoHeight = isVertical ? maxVideoHeight : minVideoHeight;
+        if (this.videoHeight != videoHeight) {
+          if (videoHeight > this.videoHeight) {
+            if (_needAnimOnDimensionChanged(isVertical)) {
               isExpanding = true;
-              animationController.forward(from: 1);
-            }
-          } else {
-            if (_needAnimOnDimensionChanged(nextIsVertical)) {
-              isCollapsing = true;
-              final denom = oldVideoHeight - horizontalHeight;
               animationController.forward(
-                from: (denom > 0 ? scrollCtr.offset / denom : 1.0).clamp(0.0, 1.0),
+                from: (minVideoHeight - scrollCtr.offset) / maxVideoHeight,
               );
             }
-            videoHeight = horizontalHeight;
+            this.videoHeight = maxVideoHeight;
+          } else {
+            final currentHeight = (maxVideoHeight - scrollCtr.offset)
+                .toPrecision(2);
+            final minVideoHeightPrecise = minVideoHeight.toPrecision(2);
+            if (currentHeight == minVideoHeightPrecise) {
+              this.videoHeight = minVideoHeight;
+              if (_needAnimOnDimensionChanged(isVertical)) {
+                isExpanding = true;
+                animationController.forward(from: 1);
+              }
+            } else if (currentHeight < minVideoHeightPrecise) {
+              if (_needAnimOnDimensionChanged(isVertical)) {
+                isExpanding = true;
+                animationController.forward(
+                  from: currentHeight / minVideoHeight,
+                );
+              }
+              this.videoHeight = minVideoHeight;
+            } else {
+              if (_needAnimOnDimensionChanged(isVertical)) {
+                isCollapsing = true;
+                animationController.forward(
+                  from: scrollCtr.offset /
+                      (maxVideoHeight - minVideoHeight),
+                );
+              }
+              this.videoHeight = minVideoHeight;
+            }
           }
         }
-      } else if (scrollCtr.offset != 0 && orientationChanged) {
-        isExpanding = true;
-        animationController.forward(from: 1 - scrollCtr.offset / targetHeight);
+      } else {
+        if (scrollCtr.offset != 0) {
+          isExpanding = true;
+          animationController.forward(from: 1 - scrollCtr.offset / videoHeight);
+        }
       }
-      isVertical.value = nextIsVertical;
+    } catch (_) {}
+  }
+
+  void _setFitVideoHeight(double ratio) {
+    try {
+      final double horizontalHeight =
+          VideoBlackBarGeometry.computePortraitVideoHeight(
+        width: _containerWidth,
+        ratio: ratio,
+        maxVideoHeight: maxVideoHeight,
+      );
+      minVideoHeight = horizontalHeight;
+      isExpanding = false;
+      isCollapsing = false;
+      videoHeight = horizontalHeight;
+      isVertical.value = false;
     } catch (_) {}
   }
 
