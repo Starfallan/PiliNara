@@ -617,7 +617,6 @@ class VideoDetailController extends GetxController
           videoHeight =
               isVertical.value ? maxVideoHeight : minVideoHeight;
         }
-        isVertical.value = _resolveIntrinsicIsVertical() ?? isVertical.value;
         _setBaselineVideoHeight();
         return;
       }

@@ -1,4 +1,6 @@
-﻿import 'dart:async';
+// ignore_for_file: must_call_super, cascade_invocations, prefer_const_declarations
+
+import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/common/widgets/sliver/video_header.dart';
@@ -19,11 +21,11 @@ import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
-import 'package:media_kit/media_kit.dart' hide VideoController;
+import 'package:media_kit/media_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -184,8 +186,8 @@ void main() {
       tester,
     ) async {
       const width = 390.0;
-      final baseH = width / (16 / 9);
-      final fitH = width / 2.2;
+      const baseH = width / (16 / 9);
+      const fitH = width / 2.2;
       final ctr = createVideoController(firstW: 2200, firstH: 1000);
 
       await mountMobileHeader(tester, ctr, width);
@@ -218,8 +220,8 @@ void main() {
       'ratio change between 2.2:1 and 4:3 animates smoothly without jumping to maxVideoHeight',
       (tester) async {
         const width = 390.0;
-        final h22 = width / 2.2;
-        final h43 = width / (4 / 3);
+        const h22 = width / 2.2;
+        const h43 = width / (4 / 3);
         final ctr = createVideoController(firstW: 2200, firstH: 1000);
         PlPlayerController.adaptiveHorizontalBlackBar.value = true;
 
@@ -265,7 +267,7 @@ void main() {
       'baseline non-fit restores auto-expand when switching part while scrolled',
       (tester) async {
         const width = 390.0;
-        final baseH = width / (16 / 9);
+        const baseH = width / (16 / 9);
         final ctr = createVideoController(firstW: 1920, firstH: 1080);
         await mountMobileHeader(tester, ctr, width);
         expect(ctr.isVertical.value, isFalse);
@@ -300,7 +302,7 @@ void main() {
       'late UGC pages dimension updates cover fit height without player init',
       (tester) async {
         const width = 390.0;
-        final baseH = width / (16 / 9);
+        const baseH = width / (16 / 9);
         final ctr = createVideoController(firstW: 1, firstH: 1);
         PlPlayerController.adaptiveHorizontalBlackBar.value = true;
         ctr.autoPlay = false;
@@ -333,7 +335,7 @@ void main() {
       'manual rotation keeps landscape source isVertical false and restores height',
       (tester) async {
         const width = 390.0;
-        final baseH = width / (16 / 9);
+        const baseH = width / (16 / 9);
         final ctr = createVideoController(firstW: 1920, firstH: 870);
         PlPlayerController.adaptiveHorizontalBlackBar.value = true;
         ctr.updateViewportMetrics(
@@ -383,7 +385,7 @@ void main() {
 
   group('landscape pane fit layout integration', () {
     test('resolveLandscapeFit keeps W0 independent from fitRatio clamping', () {
-      final savedRatio = 1000 / 1440;
+      const savedRatio = 1000 / 1440;
       final base = VideoBlackBarGeometry.resolveLandscapeFit(
         totalWidth: 1440,
         totalHeight: 600,
@@ -521,22 +523,23 @@ class _FakeNativePlayer extends Fake implements NativePlayer {
   @override
   final state = PlayerState();
   @override
-  late final stream = PlayerStream(
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
-    const Stream.empty(),
+  late final stream = const PlayerStream(
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
+    Stream.empty(),
   );
 }
+
 
