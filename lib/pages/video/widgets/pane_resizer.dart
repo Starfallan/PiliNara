@@ -70,27 +70,33 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
   double? get _ratio => _editing ? _draftRatio : _savedRatio;
   bool get _isFitMode => widget.fitRatio != null;
 
-  double _autoFitLeftWidth(VideoPaneGeometry geometry) {
-    final fitRatio = widget.fitRatio;
-    if (fitRatio == null) return geometry.leftWidth(_savedRatio);
-    return VideoBlackBarGeometry.computeLandscapeFit(
+  LandscapeFitLayout _computeFitLayout(
+    VideoPaneGeometry geometry, {
+    double? previewLeftWidth,
+  }) {
+    return VideoBlackBarGeometry.resolveLandscapeFit(
       totalWidth: geometry.width,
       totalHeight: geometry.height,
-      baseLeftWidth: geometry.leftWidth(_savedRatio),
-      ratio: fitRatio,
+      automaticWidth: geometry.automaticWidth,
+      savedRatio: _savedRatio,
+      overrideRatio: previewLeftWidth != null
+          ? previewLeftWidth / geometry.width
+          : widget.overrideRatio,
+      fitRatio: widget.fitRatio,
+      hasIntro: geometry.minIntroHeight > 0,
       minRightWidth: widget.minRightWidth,
-    ).leftColumnWidth;
+    );
   }
 
-  double _fitTargetLeftWidth(VideoPaneGeometry geometry) {
+  double _autoFitLeftWidth(VideoPaneGeometry geometry) =>
+      _computeFitLayout(geometry).leftColumnWidth;
+
+  LandscapeFitLayout _fitTargetLayout(VideoPaneGeometry geometry) {
     final preview = _fitPreviewWidth;
     if (_editing && preview != null) {
-      return preview.clamp(0.0, geometry.width).toDouble();
+      return _computeFitLayout(geometry, previewLeftWidth: preview);
     }
-    final override = widget.overrideRatio;
-    return override != null
-        ? geometry.leftWidth(override)
-        : _autoFitLeftWidth(geometry);
+    return _computeFitLayout(geometry);
   }
 
   bool get _showDragHandle => _editing && _draftShowDragHandle != null
@@ -204,7 +210,7 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
     _fitPreviewWidth = null;
     _fitRestoreAutoDraft = false;
     final initialRatio = _isFitMode
-        ? geometry.ratioForWidth(_fitTargetLeftWidth(geometry))
+        ? geometry.ratioForWidth(_fitTargetLayout(geometry).leftColumnWidth)
         : _savedRatio;
     setState(() {
       _savedRatio = widget.readRatio();
@@ -389,10 +395,18 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
           constraints: constraints,
         );
       }
-      final targetWidth = active
-          ? _fitTargetLeftWidth(geometry)
-          : widget.automaticWidth;
-      if (!active || _editing) {
+      if (!active) {
+        return _buildBody(
+          width: widget.automaticWidth,
+          geometry: geometry,
+          active: active,
+          isMobile: isMobile,
+          constraints: constraints,
+        );
+      }
+      final targetLayout = _fitTargetLayout(geometry);
+      final targetWidth = targetLayout.leftColumnWidth;
+      if (_editing) {
         return _buildBody(
           width: targetWidth,
           geometry: geometry,
@@ -405,13 +419,15 @@ class VideoPaneResizerState extends State<VideoPaneResizer> {
         tween: Tween<double>(end: targetWidth),
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        builder: (context, width, _) => _buildBody(
-          width: width,
-          geometry: geometry,
-          active: active,
-          isMobile: isMobile,
-          constraints: constraints,
-        ),
+        builder: (context, value, _) {
+          return _buildBody(
+            width: value,
+            geometry: geometry,
+            active: active,
+            isMobile: isMobile,
+            constraints: constraints,
+          );
+        },
       );
     },
   );

@@ -1816,15 +1816,29 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             ? null
             : videoDetailController.paneOverrideRatio.value,
         onOverrideRatioChanged: videoDetailController.setPaneOverrideRatio,
-        builder: (paneWidth, size, highlightRightPane) => _buildLandscapePanes(
-          isFullScreen: isFullScreen,
-          width: paneWidth,
-          size: size,
-          showIntro: showIntro,
-          showSeason: showSeason,
-          highlightRightPane: highlightRightPane,
-          fitRatio: fitRatio,
-        ),
+        builder: (paneWidth, size, highlightRightPane) {
+          double? fitVideoHeight;
+          if (fitRatio != null && !isFullScreen) {
+            fitVideoHeight = VideoBlackBarGeometry.resolveLandscapeFit(
+              totalWidth: size.width,
+              totalHeight: size.height,
+              automaticWidth: width,
+              savedRatio: Pref.videoPaneRatio,
+              overrideRatio: videoDetailController.paneOverrideRatio.value,
+              fitRatio: fitRatio,
+              hasIntro: !videoDetailController.isFileSource,
+            ).videoHeight;
+          }
+          return _buildLandscapePanes(
+            isFullScreen: isFullScreen,
+            width: paneWidth,
+            size: size,
+            showIntro: showIntro,
+            showSeason: showSeason,
+            highlightRightPane: highlightRightPane,
+            fitVideoHeight: fitVideoHeight,
+          );
+        },
       );
     });
   }
@@ -1850,13 +1864,47 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required bool showIntro,
     required bool showSeason,
     required bool highlightRightPane,
-    double? fitRatio,
+    double? fitVideoHeight,
+  }) {
+    if (fitVideoHeight != null && !isFullScreen) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fitVideoHeight),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => _buildLandscapePanesContent(
+          isFullScreen: isFullScreen,
+          width: width,
+          size: size,
+          showIntro: showIntro,
+          showSeason: showSeason,
+          highlightRightPane: highlightRightPane,
+          videoHeight: value,
+        ),
+      );
+    }
+    return _buildLandscapePanesContent(
+      isFullScreen: isFullScreen,
+      width: width,
+      size: size,
+      showIntro: showIntro,
+      showSeason: showSeason,
+      highlightRightPane: highlightRightPane,
+      videoHeight: isFullScreen
+          ? size.height
+          : width / Style.aspectRatio16x9,
+    );
+  }
+
+  Widget _buildLandscapePanesContent({
+    required bool isFullScreen,
+    required double width,
+    required Size size,
+    required bool showIntro,
+    required bool showSeason,
+    required bool highlightRightPane,
+    required double videoHeight,
   }) {
     final videoWidth = isFullScreen ? size.width : width;
-    final height = width / Style.aspectRatio16x9;
-    final videoHeight = isFullScreen
-        ? size.height
-        : (fitRatio != null && fitRatio > 0 ? width / fitRatio : height);
     final introHeight = max(0.0, size.height - videoHeight);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,

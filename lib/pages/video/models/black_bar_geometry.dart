@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:PiliPlus/pages/video/models/pane_geometry.dart';
+
 class LandscapeFitLayout {
   const LandscapeFitLayout({
     required this.leftColumnWidth,
@@ -83,6 +85,7 @@ abstract final class VideoBlackBarGeometry {
     required double totalHeight,
     required double baseLeftWidth,
     required double ratio,
+    double? overrideLeftWidth,
     double minLeftWidth = 400.0,
     double minRightWidth = 280.0,
     double minIntroHeight = 60.0,
@@ -93,7 +96,19 @@ abstract final class VideoBlackBarGeometry {
     final baseHeight = baseWidth / referenceAspectRatio;
 
     final double leftColumnWidth;
-    if (ratio >= referenceAspectRatio) {
+    if (overrideLeftWidth != null && overrideLeftWidth.isFinite) {
+      final maxLeftWidth = math.max(
+        0.0,
+        math.min(
+          safeTotalWidth - minRightWidth,
+          (safeTotalHeight - minIntroHeight) * ratio,
+        ),
+      );
+      final lowerBound = math.min(minLeftWidth, maxLeftWidth);
+      leftColumnWidth = overrideLeftWidth
+          .clamp(lowerBound, math.max(lowerBound, maxLeftWidth))
+          .toDouble();
+    } else if (ratio >= referenceAspectRatio) {
       leftColumnWidth = baseWidth;
     } else {
       final maxLeftWidth = math.max(
@@ -139,5 +154,61 @@ abstract final class VideoBlackBarGeometry {
     }
     final lowerBound = math.min(minHeight, maxVideoHeight);
     return (width / ratio).clamp(lowerBound, maxVideoHeight).toDouble();
+  }
+
+  static LandscapeFitLayout resolveLandscapeFit({
+    required double totalWidth,
+    required double totalHeight,
+    required double automaticWidth,
+    required double? savedRatio,
+    required double? overrideRatio,
+    required double? fitRatio,
+    required bool hasIntro,
+    double minRightWidth = VideoPaneGeometry.defaultMinRightWidth,
+  }) {
+    final minIntroHeight = hasIntro
+        ? VideoPaneGeometry.defaultMinIntroHeight
+        : 0.0;
+    final baseGeometry = VideoPaneGeometry(
+      width: totalWidth,
+      height: totalHeight,
+      automaticWidth: automaticWidth,
+      minRightWidth: minRightWidth,
+      minIntroHeight: minIntroHeight,
+    );
+    final targetRatio = fitRatio ?? referenceAspectRatio;
+    if (overrideRatio != null) {
+      final unclampedOverride = totalWidth * overrideRatio;
+      final ratioMaxLeftWidth = math.max(
+        0.0,
+        math.min(
+          math.max(0.0, totalWidth) - minRightWidth,
+          (math.max(0.0, totalHeight) - minIntroHeight) * targetRatio,
+        ),
+      );
+      final lowerBound = math.min(VideoPaneGeometry.minLeftWidth, ratioMaxLeftWidth);
+      final upperBound = math.max(lowerBound, ratioMaxLeftWidth);
+      final clampedOverride = unclampedOverride
+          .clamp(lowerBound, upperBound)
+          .toDouble();
+      final baseLeftWidth = baseGeometry.leftWidth(savedRatio);
+      return computeLandscapeFit(
+        totalWidth: totalWidth,
+        totalHeight: totalHeight,
+        baseLeftWidth: baseLeftWidth,
+        ratio: targetRatio,
+        overrideLeftWidth: clampedOverride,
+        minRightWidth: minRightWidth,
+        minIntroHeight: minIntroHeight,
+      );
+    }
+    return computeLandscapeFit(
+      totalWidth: totalWidth,
+      totalHeight: totalHeight,
+      baseLeftWidth: baseGeometry.leftWidth(savedRatio),
+      ratio: targetRatio,
+      minRightWidth: minRightWidth,
+      minIntroHeight: minIntroHeight,
+    );
   }
 }
