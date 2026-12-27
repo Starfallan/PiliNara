@@ -305,6 +305,8 @@ class VideoDetailController extends GetxController
   StreamSubscription<VideoParams>? _videoParamsSubscription;
   Player? _videoParamsPlayer;
   bool _sourceVideoParamsReady = false;
+  final List<Worker> _metadataWorkers = [];
+  bool _metadataWorkersBound = false;
 
   AnimationController? animController;
   AnimationController get animationController =>
@@ -392,6 +394,7 @@ class VideoDetailController extends GetxController
   double _containerWidth = 0;
 
   void ensureBlackBarSubscriptions() {
+    _ensureMetadataWorkers();
     final videoController = plPlayerController.videoController;
     if (!identical(_videoRectController, videoController)) {
       _videoRectListenable?.removeListener(_onVideoRectChanged);
@@ -439,24 +442,81 @@ class VideoDetailController extends GetxController
     _videoParamsPlayer = null;
   }
 
-  (double, double)? _metadataDimensions() {
+  void _ensureMetadataWorkers() {
+    if (_metadataWorkersBound || isClosed) return;
+    if (isFileSource) {
+      _metadataWorkersBound = true;
+      return;
+    }
+    void onMetadataChanged(_) {
+      if (isClosed) return;
+      refreshBlackBarFitRatio();
+      syncVideoHeightAfterRatioChange();
+    }
+
+    if (isUgc) {
+      if (!Get.isRegistered<UgcIntroController>(tag: heroTag)) return;
+      _metadataWorkers.add(
+        ever(ugcIntroCtr.videoDetail, onMetadataChanged),
+      );
+    } else {
+      if (!Get.isRegistered<PgcIntroController>(tag: heroTag)) return;
+      _metadataWorkers.add(
+        ever(pgcIntroCtr.videoDetail, onMetadataChanged),
+      );
+    }
+    _metadataWorkers.add(ever<int>(cid, (_) => onMetadataChanged(null)));
+    _metadataWorkersBound = true;
+  }
+
+  void _disposeMetadataWorkers() {
+    for (final worker in _metadataWorkers) {
+      worker.dispose();
+    }
+    _metadataWorkers.clear();
+    _metadataWorkersBound = false;
+  }
+
+  (double, double)? _sourceDimensions() {
+    if (!isFileSource) {
+      try {
+        if (isUgc) {
+          final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
+            (e) => e.cid == cid.value,
+          );
+          final dim = part?.dimension;
+          if (dim?.width != null && dim?.height != null) {
+            return (dim!.width!.toDouble(), dim.height!.toDouble());
+          }
+        } else {
+          final pgcCtr = Get.isRegistered<PgcIntroController>(tag: heroTag)
+              ? pgcIntroCtr
+              : null;
+          final item = pgcCtr?.pgcItem;
+          final candidates = <dynamic>[
+            ...?item?.episodes,
+            for (final section in item?.sections ?? const [])
+              ...?(section.episodes),
+          ];
+          for (final ep in candidates) {
+            if (ep.cid != cid.value) continue;
+            final dim = ep.dimension;
+            if (dim?.width != null && dim?.height != null) {
+              return (dim!.width!.toDouble(), dim.height!.toDouble());
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  (double, double)? _fallbackStreamDimensions() {
     try {
-      if (isUgc && !isFileSource) {
-        final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
-          (e) => e.cid == cid.value,
-        );
-        final dim = part?.dimension;
-        if (dim?.width != null && dim?.height != null) {
-          return (dim!.width!.toDouble(), dim.height!.toDouble());
-        }
-      } else if (!isFileSource) {
-        final ep = pgcIntroCtr.episodes.firstWhereOrNull(
-          (e) => e.cid == cid.value,
-        );
-        final dim = ep?.dimension;
-        if (dim?.width != null && dim?.height != null) {
-          return (dim!.width!.toDouble(), dim.height!.toDouble());
-        }
+      final playerW = plPlayerController.width;
+      final playerH = plPlayerController.height;
+      if (playerW != null && playerH != null && playerW > 1 && playerH > 1) {
+        return (playerW.toDouble(), playerH.toDouble());
       }
       final w = _firstVideoWidth;
       final h = _firstVideoHeight;
@@ -470,16 +530,15 @@ class VideoDetailController extends GetxController
     final rect = _sourceVideoParamsReady
         ? _videoRectController?.rect.value
         : null;
-    final meta = _metadataDimensions();
-    final streamW = _firstVideoWidth;
-    final streamH = _firstVideoHeight;
+    final meta = _sourceDimensions();
+    final stream = _fallbackStreamDimensions();
     return VideoBlackBarGeometry.resolveDisplayAspectRatio(
       rectWidth: rect?.width,
       rectHeight: rect?.height,
       dimensionWidth: meta?.$1,
       dimensionHeight: meta?.$2,
-      streamWidth: streamW,
-      streamHeight: streamH,
+      streamWidth: stream?.$1,
+      streamHeight: stream?.$2,
     );
   }
 
@@ -515,7 +574,27 @@ class VideoDetailController extends GetxController
   bool portraitBlackBarHeightActive(double? ratio) =>
       isPortrait &&
       shouldApplyLandscapeBlackBar &&
+      _isIntrinsicLandscape &&
       VideoBlackBarGeometry.shouldFitLandscapeRatio(ratio);
+
+  bool? _resolveIntrinsicIsVertical() {
+    final dim = _sourceDimensions();
+    if (dim != null && dim.$1 > 1 && dim.$2 > 1) {
+      return dim.$2 > dim.$1;
+    }
+    final w = _firstVideoWidth;
+    final h = _firstVideoHeight;
+    if (w != null && h != null && w > 1 && h > 1) {
+      return h > w;
+    }
+    return null;
+  }
+
+  bool get _isIntrinsicLandscape {
+    final intrinsicVertical = _resolveIntrinsicIsVertical();
+    if (intrinsicVertical != null) return !intrinsicVertical;
+    return !isVertical.value;
+  }
 
   void syncVideoHeightAfterRatioChange() {
     if (!_hasVideoHeightMetrics || minVideoHeight <= 0) return;
@@ -538,6 +617,7 @@ class VideoDetailController extends GetxController
           videoHeight =
               isVertical.value ? maxVideoHeight : minVideoHeight;
         }
+        isVertical.value = _resolveIntrinsicIsVertical() ?? isVertical.value;
         _setBaselineVideoHeight();
         return;
       }
@@ -550,7 +630,7 @@ class VideoDetailController extends GetxController
     try {
       var width = _firstVideoWidth;
       var height = _firstVideoHeight;
-      if (width == null || height == null || width <= 1 || height <= 1) {
+      if (width == null || height == null) {
         if (isUgc && !isFileSource) {
           final part = ugcIntroCtr.videoDetail.value.pages?.firstWhereOrNull(
             (e) => e.cid == cid.value,
@@ -2229,6 +2309,7 @@ class VideoDetailController extends GetxController
   void _disposeOwnedResources() {
     cancelBlockListener();
     _unbindBlackBarSubscriptions();
+    _disposeMetadataWorkers();
     stopSkipTimer();
     _dmTrendTaskId++;
     _dmFetchTaskId++;
