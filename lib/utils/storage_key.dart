@@ -54,6 +54,7 @@ abstract final class SettingBoxKey {
       enableLongShowControl = 'enableLongShowControl',
       showControlsOnManualEpisodeChange = 'showControlsOnManualEpisodeChange',
       horizontalScreen = 'horizontalScreen',
+      adaptiveHorizontalBlackBar = 'adaptiveHorizontalBlackBar',
       CDNService = 'CDNService',
       customCDNUrl = 'customCDNUrl',
       disableAudioCDN = 'disableAudioCDN',

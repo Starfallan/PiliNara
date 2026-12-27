@@ -89,6 +89,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   static PlPlayerController? _instance;
 
+  static final RxBool adaptiveHorizontalBlackBar =
+      Pref.adaptiveHorizontalBlackBar.obs;
+
+  static void setAdaptiveHorizontalBlackBar(bool value) {
+    adaptiveHorizontalBlackBar.value = value;
+  }
+
   final Rx<PlayerStatus> _playerStatus = Rx(.paused);
   PlayerStatus get playerStatus => _playerStatus.value;
   set playerStatus(PlayerStatus value) => _playerStatus.value = value;

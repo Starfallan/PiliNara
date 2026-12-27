@@ -212,6 +212,14 @@ List<SettingsModel> get playSettings => [
     defaultVal: true,
   ),
   const SwitchModel(
+    title: '自适应横屏视频黑边',
+    subtitle: '横屏视频按实际比例调整播放区域尺寸，减少上下或左右黑边',
+    leading: Icon(Icons.aspect_ratio),
+    setKey: SettingBoxKey.adaptiveHorizontalBlackBar,
+    defaultVal: false,
+    onChanged: PlPlayerController.setAdaptiveHorizontalBlackBar,
+  ),
+  const SwitchModel(
     title: '默认展开视频简介',
     leading: Icon(Icons.expand_more),
     setKey: SettingBoxKey.alwaysExpandIntroPanel,
