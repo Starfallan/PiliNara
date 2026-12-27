@@ -7,6 +7,7 @@ class VideoPaneGeometry {
     required this.automaticWidth,
     this.minRightWidth = defaultMinRightWidth,
     this.minIntroHeight = defaultMinIntroHeight,
+    this.videoAspectRatio = aspectRatio,
   });
 
   static const minLeftWidth = 400.0;
@@ -19,10 +20,16 @@ class VideoPaneGeometry {
   final double automaticWidth;
   final double minRightWidth;
   final double minIntroHeight;
+  final double videoAspectRatio;
+
+  double get effectiveAspectRatio =>
+      videoAspectRatio.isFinite && videoAspectRatio > 0
+          ? videoAspectRatio
+          : aspectRatio;
 
   double get maxLeftWidth => math.min(
     width - minRightWidth,
-    (height - minIntroHeight) * aspectRatio,
+    (height - minIntroHeight) * effectiveAspectRatio,
   );
   bool get canResize => width.isFinite && height.isFinite &&
       maxLeftWidth > minLeftWidth + 1;
@@ -37,5 +44,6 @@ class VideoPaneGeometry {
   bool sameBounds(VideoPaneGeometry other) =>
       width == other.width && height == other.height &&
       minRightWidth == other.minRightWidth &&
-      minIntroHeight == other.minIntroHeight;
+      minIntroHeight == other.minIntroHeight &&
+      videoAspectRatio == other.videoAspectRatio;
 }
