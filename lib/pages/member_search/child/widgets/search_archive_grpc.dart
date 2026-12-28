@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/flutter/popup_menu.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/grpc/bilibili/app/interfaces/v1.pb.dart' show Arc;
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
@@ -19,6 +20,7 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:fixnum/fixnum.dart' show Int64;
+import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -65,6 +67,7 @@ class SearchArchiveGrpc extends StatelessWidget {
                 title: titleStr,
                 isVertical: arc.dimension.isVertical,
               );
+              VideoCardH.markClicked(bvid: bvid);
             },
             child: Padding(
               padding: const .symmetric(
@@ -109,7 +112,7 @@ class SearchArchiveGrpc extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  content(context, regTitle),
+                  content(context, bvid, regTitle),
                 ],
               ),
             ),
@@ -159,6 +162,7 @@ class SearchArchiveGrpc extends StatelessWidget {
 
   Widget content(
     BuildContext context,
+    String bvid,
     List<({bool isEm, String text})> regTitle,
   ) {
     final arc = item.archive;
@@ -170,27 +174,32 @@ class SearchArchiveGrpc extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text.rich(
-              overflow: TextOverflow.ellipsis,
-              maxLines: 2,
-              TextSpan(
-                children: regTitle
-                    .map(
-                      (e) => TextSpan(
-                        text: e.text,
-                        style: TextStyle(
-                          fontSize: theme.textTheme.bodyMedium!.fontSize,
-                          height: 1.42,
-                          letterSpacing: 0.3,
-                          color: e.isEm
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurface,
+            child: Obx(() {
+              final isClicked = VideoCardH.clickedBvids.contains(bvid);
+              return Text.rich(
+                overflow: TextOverflow.ellipsis,
+                maxLines: 2,
+                TextSpan(
+                  children: regTitle
+                      .map(
+                        (e) => TextSpan(
+                          text: e.text,
+                          style: TextStyle(
+                            fontSize: theme.textTheme.bodyMedium!.fontSize,
+                            height: 1.42,
+                            letterSpacing: 0.3,
+                            color: isClicked
+                                ? theme.colorScheme.outline
+                                : e.isEm
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurface,
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
+                      )
+                      .toList(),
+                ),
+              );
+            }),
           ),
           Text(
             "$pubdate${remarkedName(

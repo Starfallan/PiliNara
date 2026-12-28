@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/video_progress_indicator.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
+import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
@@ -13,6 +14,7 @@ import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 水平布局
@@ -71,6 +73,10 @@ class VideoCardHMemberVideo extends StatelessWidget {
                     cover: videoItem.cover,
                     title: videoItem.title,
                     isVertical: isVertical,
+                  );
+                  VideoCardH.markClicked(
+                    bvid: videoItem.bvid,
+                    aid: videoItem.param,
                   );
                 },
             child: Padding(
@@ -212,24 +218,41 @@ class VideoCardHMemberVideo extends StatelessWidget {
     final isCurr =
         fromViewAid == videoItem.param ||
         (videoItem.bvid != null && videoItem.bvid == bvid);
+    final clickedKey = isCurr
+        ? null
+        : VideoCardH.clickedKey(
+            bvid: videoItem.bvid,
+            aid: videoItem.param,
+          );
+    Widget buildTitle(bool isClicked) => Text(
+      videoItem.title,
+      textAlign: TextAlign.start,
+      style: TextStyle(
+        fontWeight: isCurr ? FontWeight.bold : null,
+        fontSize: theme.textTheme.bodyMedium!.fontSize,
+        height: 1.42,
+        letterSpacing: 0.3,
+        color: isCurr
+            ? theme.colorScheme.primary
+            : isClicked
+            ? theme.colorScheme.outline
+            : null,
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              videoItem.title,
-              textAlign: TextAlign.start,
-              style: TextStyle(
-                fontWeight: isCurr ? FontWeight.bold : null,
-                fontSize: theme.textTheme.bodyMedium!.fontSize,
-                height: 1.42,
-                letterSpacing: 0.3,
-                color: isCurr ? theme.colorScheme.primary : null,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            child: clickedKey == null
+                ? buildTitle(false)
+                : Obx(
+                    () => buildTitle(
+                      VideoCardH.clickedBvids.contains(clickedKey),
+                    ),
+                  ),
           ),
           Text(
             videoItem.season != null

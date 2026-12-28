@@ -23,6 +23,20 @@ class VideoCardH extends StatelessWidget {
   static final RxSet<String> clickedBvids = <String>{}.obs;
   static const _menuSize = 29.0;
 
+  static String? clickedKey({String? bvid, Object? aid}) {
+    if (bvid != null && bvid.isNotEmpty) return bvid;
+    final aidStr = aid?.toString();
+    if (aidStr != null && aidStr.isNotEmpty) return aidStr;
+    return null;
+  }
+
+  static void markClicked({String? bvid, Object? aid}) {
+    final key = clickedKey(bvid: bvid, aid: aid);
+    if (key != null) {
+      clickedBvids.add(key);
+    }
+  }
+
   const VideoCardH({
     super.key,
     required this.videoItem,
@@ -151,61 +165,59 @@ class VideoCardH extends StatelessWidget {
   Widget content(ThemeData theme) {
     String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate);
     if (pubdate != '') pubdate += '  ';
+    final clickedKey = VideoCardH.clickedKey(
+      bvid: videoItem.bvid,
+      aid: videoItem.aid,
+    );
+    Widget buildTitle(bool isClicked) {
+      if (videoItem.titleList?.isNotEmpty == true) {
+        return Text.rich(
+          overflow: .ellipsis,
+          maxLines: 2,
+          TextSpan(
+            children: videoItem.titleList!
+                .map(
+                  (e) => TextSpan(
+                    text: e.text,
+                    style: TextStyle(
+                      fontSize: theme.textTheme.bodyMedium!.fontSize,
+                      height: 1.42,
+                      letterSpacing: 0.3,
+                      color: isClicked
+                          ? theme.colorScheme.outline
+                          : e.isEm
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurface,
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }
+      return Text(
+        videoItem.title,
+        textAlign: .start,
+        style: TextStyle(
+          fontSize: theme.textTheme.bodyMedium!.fontSize,
+          height: 1.42,
+          letterSpacing: 0.3,
+          color: isClicked ? theme.colorScheme.outline : null,
+        ),
+        maxLines: 2,
+        overflow: .ellipsis,
+      );
+    }
+
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
         children: [
-          if (videoItem.titleList?.isNotEmpty == true)
-            Expanded(
-              child: Obx(() {
-                final key = videoItem.bvid ?? videoItem.aid?.toString();
-                final isClicked =
-                    key != null && VideoCardH.clickedBvids.contains(key);
-                return Text.rich(
-                  overflow: .ellipsis,
-                  maxLines: 2,
-                  TextSpan(
-                    children: videoItem.titleList!
-                        .map(
-                          (e) => TextSpan(
-                            text: e.text,
-                            style: TextStyle(
-                              fontSize: theme.textTheme.bodyMedium!.fontSize,
-                              height: 1.42,
-                              letterSpacing: 0.3,
-                              color: isClicked
-                                  ? theme.colorScheme.outline
-                                  : e.isEm
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurface,
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                );
-              }),
-            )
-          else
-            Expanded(
-              child: Obx(() {
-                final key = videoItem.bvid ?? videoItem.aid?.toString();
-                final isClicked =
-                    key != null && VideoCardH.clickedBvids.contains(key);
-                return Text(
-                  videoItem.title,
-                  textAlign: .start,
-                  style: TextStyle(
-                    fontSize: theme.textTheme.bodyMedium!.fontSize,
-                    height: 1.42,
-                    letterSpacing: 0.3,
-                    color: isClicked ? theme.colorScheme.outline : null,
-                  ),
-                  maxLines: 2,
-                  overflow: .ellipsis,
-                );
-              }),
-            ),
+          Expanded(
+            child: clickedKey == null
+                ? buildTitle(false)
+                : Obx(() => buildTitle(VideoCardH.clickedBvids.contains(clickedKey))),
+          ),
           if (adaptive)
             _adaptiveMetadata(theme, pubdate)
           else ...[
@@ -369,9 +381,6 @@ Future<void> pushVideoH(HorizontalVideoModel videoItem) async {
       title: videoItem.title,
       dimension: dimension,
     );
-    final String? key = videoItem.bvid ?? videoItem.aid?.toString();
-    if (key != null && key.isNotEmpty) {
-      VideoCardH.clickedBvids.add(key);
-    }
+    VideoCardH.markClicked(bvid: videoItem.bvid, aid: videoItem.aid);
   }
 }

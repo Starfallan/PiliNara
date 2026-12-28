@@ -10,6 +10,7 @@ import 'package:PiliPlus/common/widgets/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show platformAlwaysClampingPhysics;
 import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
+import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
@@ -250,6 +251,10 @@ class _HorizontalMemberPageState extends State<HorizontalMemberPage> {
                           videoItem: videoItem,
                           bvid: _bvid,
                           onTap: () {
+                            VideoCardH.markClicked(
+                              bvid: videoItem.bvid,
+                              aid: videoItem.param,
+                            );
                             Get.back();
                             widget.ugcIntroController.onChangeEpisode(
                               BaseEpisodeItem(
