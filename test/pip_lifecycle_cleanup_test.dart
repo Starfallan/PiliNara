@@ -1031,4 +1031,107 @@ void main() {
       expect(LivePipOverlayService.isInPipMode, isFalse);
     },
   );
+
+  testWidgets(
+    'onCloseAll resets fullscreen, stops active video PiP, pops to root, and keeps danmakuMaskPath safe during unmount',
+    (tester) async {
+      final context = await mountHost(tester);
+      final fakePlayer = _FakePlayer();
+      final closePlayer = PlPlayerController.forTesting(fakePlayer);
+      closePlayer.isFullScreen.value = true;
+
+      var danmakuListenerRemoved = false;
+      void onMaskChanged() {}
+      closePlayer.danmakuMaskPath.addListener(onMaskChanged);
+      closePlayer.danmakuMaskPath.value = Path()
+        ..addRect(const Rect.fromLTWH(0, 0, 10, 10));
+
+      final ownerToken = Object();
+      PipOverlayService.startPip(
+        context: context,
+        plPlayerController: closePlayer,
+        controller: ownerToken,
+        videoPlayerBuilder: (_, _, _) => const SizedBox.shrink(),
+        fromPop: true,
+      );
+      await tester.pump();
+      expect(PipOverlayService.isInPipMode, isTrue);
+
+      Get.to<void>(
+        () => _DanmakuMaskCleanupRoute(
+          player: closePlayer,
+          listener: onMaskChanged,
+          onDisposed: () => danmakuListenerRemoved = true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      closePlayer.onCloseAll();
+      await tester.pumpAndSettle();
+
+      expect(closePlayer.isCloseAll, isTrue);
+      expect(closePlayer.isFullScreen.value, isFalse);
+      expect(closePlayer.danmakuMaskPath.value, isNull);
+      expect(PipOverlayService.isInPipMode, isFalse);
+      expect(PlPlayerController.instanceExists(), isFalse);
+      expect(fakePlayer.disposeCount, 1);
+      expect(danmakuListenerRemoved, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'onCloseAll stops active LivePipOverlayService overlay and disposes singleton',
+    (tester) async {
+      final context = await mountHost(tester);
+      final livePlayer = PlPlayerController.getInstance(isLive: true);
+      final ownerToken = Object();
+
+      LivePipOverlayService.startLivePip(
+        context: context,
+        heroTag: 'live-close-all-tag',
+        roomId: 67890,
+        plPlayerController: livePlayer,
+        controller: ownerToken,
+        fromPop: true,
+      );
+      await tester.pump();
+      expect(LivePipOverlayService.isInPipMode, isTrue);
+
+      livePlayer.onCloseAll();
+      await tester.pump();
+
+      expect(livePlayer.isCloseAll, isTrue);
+      expect(LivePipOverlayService.isInPipMode, isFalse);
+      expect(PlPlayerController.instanceExists(), isFalse);
+    },
+  );
+}
+
+class _DanmakuMaskCleanupRoute extends StatefulWidget {
+  final PlPlayerController player;
+  final VoidCallback listener;
+  final VoidCallback onDisposed;
+
+  const _DanmakuMaskCleanupRoute({
+    required this.player,
+    required this.listener,
+    required this.onDisposed,
+  });
+
+  @override
+  State<_DanmakuMaskCleanupRoute> createState() =>
+      _DanmakuMaskCleanupRouteState();
+}
+
+class _DanmakuMaskCleanupRouteState extends State<_DanmakuMaskCleanupRoute> {
+  @override
+  void dispose() {
+    widget.player.danmakuMaskPath.removeListener(widget.listener);
+    widget.onDisposed();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: SizedBox.shrink());
 }
