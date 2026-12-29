@@ -504,23 +504,7 @@ class DetailItem extends StatelessWidget {
                       '打开本地文件夹',
                       style: TextStyle(fontSize: 13),
                     ),
-                    onTap: () async {
-                      try {
-                        final String executable;
-                        if (Platform.isWindows) {
-                          executable = 'explorer';
-                        } else if (Platform.isMacOS) {
-                          executable = 'open';
-                        } else if (Platform.isLinux) {
-                          executable = 'xdg-open';
-                        } else {
-                          throw UnimplementedError();
-                        }
-                        await Process.run(executable, [entry.entryDirPath]);
-                      } catch (e) {
-                        SmartDialog.showToast(e.toString());
-                      }
-                    },
+                    onTap: () => PathUtils.openDir(entry.entryDirPath),
                   ),
                 if (entry.ownerId case final mid?)
                   CustomPopupMenuItem<void>(
