@@ -31,17 +31,15 @@ class _SettingsSearchPageState
   final _textEditingController = TextEditingController();
   final RxList<SettingsModel> _list = <SettingsModel>[].obs;
   late final _settings = [
-    ...extraSettings,
-    ...dmSettings,
-    ...replySettings,
     ...privacySettings,
     ...recommendSettings,
     ...dynamicsSettings,
     ...videoSettings,
+    ...playSettings,
     ...dmSettings,
     ...replySettings,
-    ...playSettings,
     ...styleSettings,
+    ...extraSettings,
   ];
 
   @override
