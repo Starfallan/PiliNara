@@ -2592,6 +2592,10 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 key: _videoKey,
                 child: Obx(
                   () {
+                    final vc = plPlayerController.videoController;
+                    if (vc == null) {
+                      return const SizedBox.shrink();
+                    }
                     final videoFit = plPlayerController.videoFit.value;
                     // 几何镜像：改这里的 FittedBox / flip / Transform 结构要同步 DanmakuMaskGeometry
                     return Transform.flip(
@@ -2601,7 +2605,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         fit: videoFit.boxFit,
                         alignment: widget.alignment,
                         child: SimpleVideo(
-                          controller: plPlayerController.videoController!,
+                          controller: vc,
                           fill: widget.fill,
                           aspectRatio: videoFit.aspectRatio,
                         ),

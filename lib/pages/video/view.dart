@@ -918,6 +918,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         !_transferredPlayerRefToPip &&
         _isEnteringPipMode &&
         wasPageOwner &&
+        !videoDetailController.plPlayerController.isCloseAll &&
         PipOverlayService.transition.phase != PipPhase.restoring &&
         PipOverlayService.isCurrentOwner(videoDetailController)) {
       // Push 收起原页在小窗存活期间被强行移出栈（如 Get.offAll），且尚无恢复页
@@ -3013,6 +3014,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void _onPopInvokedWithResult(bool didPop, result) {
+    if (videoDetailController.plPlayerController.isCloseAll) {
+      if (didPop && Platform.isAndroid) {
+        plPlayerController?.disableAutoEnterPip();
+      }
+      _manualPipRequested = false;
+      _pipRetryPending = false;
+      return;
+    }
     final returningToVideoPage = _isReturningToVideoPageInStack();
     if (didPop && Platform.isAndroid) {
       // 参考上游逻辑：返回时立即强制清空 Auto-PiP 状态，切断系统自动进入的时机，防止误触

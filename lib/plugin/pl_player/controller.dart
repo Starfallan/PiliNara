@@ -2411,9 +2411,32 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   void onCloseAll() {
     _isCloseAll = true;
-    if (PlatformUtils.isDesktop) exitDesktopFullScreen();
-    dispose();
+    if (PlatformUtils.isDesktop) {
+      if (isDesktopPip) {
+        exitDesktopPip();
+      }
+      exitDesktopFullScreen();
+    }
+    if (isFullScreen.value) {
+      isFullScreen.value = false;
+    }
+    if (PipOverlayService.isInPipMode) {
+      PipOverlayService.stopPip(
+        callOnClose: false,
+        immediate: true,
+        resetState: true,
+        releaseSavedOwner: true,
+        disposeSavedOwnerPlayer: false,
+      );
+    }
+    if (LivePipOverlayService.isInPipMode) {
+      LivePipOverlayService.stopLivePip(
+        callOnClose: false,
+        immediate: true,
+      );
+    }
     Get.until((route) => route.isFirst);
+    dispose();
   }
 
   // ──────────────────────────────────────────────
@@ -2883,7 +2906,6 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _videoPlayerController = null;
     _videoController = null;
     _activeVideoContextKey = null;
-    danmakuMaskPath.dispose();
     _instance = null;
     videoPlayerServiceHandler?.clear();
   }

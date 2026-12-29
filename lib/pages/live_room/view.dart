@@ -416,6 +416,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   void dispose() {
     if (!_transferredPlayerRefToPip &&
         _isEnteringPipMode &&
+        !plPlayerController.isCloseAll &&
         LivePipOverlayService.transition.phase != PipPhase.restoring &&
         LivePipOverlayService.isCurrentOwner(liveController)) {
       // Push 收起原直播页在小窗存活期间被强行移出栈时，转交本页 +1 计数给活跃小窗
@@ -439,7 +440,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     if (liveController.onRequestInAppPip == _enterLivePipManually) {
       liveController.onRequestInAppPip = null;
     }
-    if (!_transferredPlayerRefToPip) {
+    if (!_transferredPlayerRefToPip && !plPlayerController.isCloseAll) {
       plPlayerController.dispose();
     }
     Get.delete<LiveEmotePanelController>(tag: liveController.roomId.toString());
@@ -723,6 +724,10 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   bool get _canPopPage => liveController.canPopPage;
 
   void _onPopInvokedWithResult(bool didPop, Object? result) {
+    if (plPlayerController.isCloseAll) {
+      _manualPipRequested = false;
+      return;
+    }
     if (didPop) {
       final manual = _manualPipRequested;
       _manualPipRequested = false;
