@@ -103,7 +103,6 @@ class SearchArchiveGrpc extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(width: 10),
                   content(context, bvid, regTitle),
                 ],
               ),
