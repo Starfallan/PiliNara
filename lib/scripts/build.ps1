@@ -29,12 +29,28 @@ try {
     $updatedContent | Set-Content -Path 'pubspec.yaml' -Encoding UTF8
 
     $buildTime = [int]([DateTimeOffset]::Now.ToUnixTimeSeconds())
+    $releaseTag = ''
+    if ($env:PILI_TAG) {
+        $releaseTag = $env:PILI_TAG.Trim()
+    }
+    elseif ($env:GITHUB_EVENT_PATH -and (Test-Path $env:GITHUB_EVENT_PATH)) {
+        try {
+            $eventPayload = Get-Content -Path $env:GITHUB_EVENT_PATH -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($eventPayload.inputs -and $eventPayload.inputs.tag) {
+                $releaseTag = ([string]$eventPayload.inputs.tag).Trim()
+            }
+        }
+        catch {
+            $releaseTag = ''
+        }
+    }
 
     $data = @{
         'pili.name' = $versionName
         'pili.code' = $versionCode
         'pili.hash' = $commitHash
         'pili.time' = $buildTime
+        'pili.tag'  = $releaseTag
     }
 
     $data | ConvertTo-Json -Compress | Out-File 'pili_release.json' -Encoding UTF8
