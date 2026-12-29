@@ -31,6 +31,7 @@ import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/danmaku/view.dart';
 import 'package:PiliPlus/pages/episode_panel/view.dart';
 import 'package:PiliPlus/pages/video/ai_conclusion/view.dart';
+import 'package:PiliPlus/pages/video/models/black_bar_geometry.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/local/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/local/view.dart';
@@ -59,6 +60,7 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/live_pip_overlay_service.dart';
@@ -135,6 +137,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   // 整体在移动，相对页面根的矩形 == 页面落定后的全局矩形
   final _pageRootKey = GlobalKey();
   final _paneResizerKey = GlobalKey<VideoPaneResizerState>();
+  late final List<Worker> _fitWorkers;
 
   bool get _isPageRatioEnabled => _isPageOwner && isShowing && !isFullScreen &&
       !videoDetailController.plPlayerController.isPipMode;
@@ -567,6 +570,20 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     // 认领 controller 级 GlobalKey 的挂载权。复用路径下旧页仍驻栈，
     // 其后的重建不再挂这些 key（见 _ownedKey / plPlayer）
     videoDetailController.pageOwner = this;
+    _fitWorkers = [
+      ever<VideoFitType>(videoDetailController.plPlayerController.videoFit, (_) {
+        videoDetailController.syncVideoHeightAfterRatioChange();
+      }),
+      ever<bool>(PlPlayerController.adaptiveHorizontalBlackBar, (_) {
+        videoDetailController.syncVideoHeightAfterRatioChange();
+      }),
+      ever<bool>(videoDetailController.plPlayerController.isFullScreen, (_) {
+        videoDetailController.syncVideoHeightAfterRatioChange();
+      }),
+      ever<int>(videoDetailController.rotateDegrees, (_) {
+        videoDetailController.syncVideoHeightAfterRatioChange();
+      }),
+    ];
 
     if (restoringFromPip) {
       plPlayerController = restoredFromPop
@@ -895,6 +912,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
+    for (final w in _fitWorkers) {
+      w.dispose();
+    }
     VideoStackManager.decrement(); // 减少视频页面层级追踪
     // 仍是 owner 才释放；被下层页面在 didPopNext 收回后这里不能再清
     final wasPageOwner = identical(videoDetailController.pageOwner, this);
@@ -1303,13 +1323,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final shortestSide = size.shortestSide;
     final minVideoHeight = shortestSide / Style.aspectRatio16x9;
     final maxVideoHeight = max(size.longestSide * 0.65, shortestSide);
-    videoDetailController
-      ..isPortrait = isPortrait = maxHeight >= maxWidth
-      ..minVideoHeight = minVideoHeight
-      ..maxVideoHeight = maxVideoHeight
-      ..videoHeight = videoDetailController.isVertical.value
-          ? maxVideoHeight
-          : minVideoHeight;
+    isPortrait = maxHeight >= maxWidth;
+    videoDetailController.updateViewportMetrics(
+      containerWidth: size.width,
+      minHeight: minVideoHeight,
+      maxHeight: maxVideoHeight,
+      isPortraitScreen: isPortrait,
+    );
 
     theme = videoDetailController.plPlayerController.darkVideoPage
         ? ThemeUtils.darkTheme
@@ -1391,46 +1411,48 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               return pinnedHeight;
             },
             headerSliverBuilder: (context, innerBoxIsScrolled) {
-              final height = isFullScreen || !isPortrait
-                  ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
-                  : videoDetailController.isExpanding ||
-                        videoDetailController.isCollapsing
-                  ? videoDetailController.animHeight
-                  : videoDetailController.videoHeight;
               return [
-                VideoHeader(
-                  minExtent: kToolbarHeight,
-                  maxExtent: height,
-                  minVideoHeight: videoDetailController.minVideoHeight,
-                  onScrollRatioChanged: videoDetailController.scrollRatio.call,
-                  child: Stack(
-                    clipBehavior: .none,
-                    children: [
-                      // 溢出垫层，解决预测性返回缩放动画时的亚像素白缝
-                      const Positioned(
-                        top: -1,
-                        left: 0,
-                        right: 0,
-                        height: 2,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: Colors.black),
-                        ),
-                      ),
-                      SizedBox(
-                        width: maxWidth,
-                        height: height,
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(color: Colors.black),
-                          child: videoPlayer(
-                            width: maxWidth,
-                            height: height,
+                Obx(() {
+                  final height = isFullScreen || !isPortrait
+                      ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
+                      : videoDetailController.isExpanding ||
+                            videoDetailController.isCollapsing
+                      ? videoDetailController.animHeight
+                      : videoDetailController.videoHeight;
+                  return VideoHeader(
+                    minExtent: kToolbarHeight,
+                    maxExtent: height,
+                    minVideoHeight: videoDetailController.minVideoHeight,
+                    onScrollRatioChanged: videoDetailController.scrollRatio.call,
+                    child: Stack(
+                      clipBehavior: .none,
+                      children: [
+                        // 溢出垫层，解决预测性返回缩放动画时的亚像素白缝
+                        const Positioned(
+                          top: -1,
+                          left: 0,
+                          right: 0,
+                          height: 2,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: Colors.black),
                           ),
                         ),
-                      ),
-                      _buildHeaderOverlay(),
-                    ],
-                  ),
-                ),
+                        SizedBox(
+                          width: maxWidth,
+                          height: height,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(color: Colors.black),
+                            child: videoPlayer(
+                              width: maxWidth,
+                              height: height,
+                            ),
+                          ),
+                        ),
+                        _buildHeaderOverlay(),
+                      ],
+                    ),
+                  );
+                }),
               ];
             },
             body: MiniScaffold(
@@ -1778,25 +1800,62 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
     final showSeason = _shouldShowSeasonPanel;
-    return VideoPaneResizer(
-      key: _isPageOwner ? _paneResizerKey : null,
-      enabled: _isPageRatioEnabled,
-      automaticWidth: width,
-      hasIntro: !videoDetailController.isFileSource,
-      readRatio: () => Pref.videoPaneRatio,
-      saveRatio: Pref.saveVideoPaneRatio,
-      readShowDragHandle: () => Pref.videoPaneShowDragHandle,
-      saveShowDragHandle: Pref.saveVideoPaneShowDragHandle,
-      onSaveError: () => SmartDialog.showToast('页面比例保存失败，请重试'),
-      builder: (width, size, highlightRightPane) => _buildLandscapePanes(
-        isFullScreen: isFullScreen,
-        width: width,
-        size: size,
-        showIntro: showIntro,
-        showSeason: showSeason,
-        highlightRightPane: highlightRightPane,
-      ),
+    return Obx(() {
+      final fitRatio = _landscapeFitRatio(isFullScreen);
+      return VideoPaneResizer(
+        key: _isPageOwner ? _paneResizerKey : null,
+        enabled: _isPageRatioEnabled,
+        automaticWidth: width,
+        hasIntro: !videoDetailController.isFileSource,
+        readRatio: () => Pref.videoPaneRatio,
+        saveRatio: Pref.saveVideoPaneRatio,
+        readShowDragHandle: () => Pref.videoPaneShowDragHandle,
+        saveShowDragHandle: Pref.saveVideoPaneShowDragHandle,
+        onSaveError: () => SmartDialog.showToast('页面比例保存失败，请重试'),
+        fitRatio: fitRatio,
+        overrideRatio: fitRatio == null
+            ? null
+            : videoDetailController.paneOverrideRatio.value,
+        onOverrideRatioChanged: videoDetailController.setPaneOverrideRatio,
+        builder: (paneWidth, size, highlightRightPane) {
+          double? fitVideoHeight;
+          if (fitRatio != null && !isFullScreen) {
+            fitVideoHeight = VideoBlackBarGeometry.resolveLandscapeFit(
+              totalWidth: size.width,
+              totalHeight: size.height,
+              automaticWidth: width,
+              savedRatio: Pref.videoPaneRatio,
+              overrideRatio: videoDetailController.paneOverrideRatio.value,
+              fitRatio: fitRatio,
+              hasIntro: !videoDetailController.isFileSource,
+            ).videoHeight;
+          }
+          return _buildLandscapePanes(
+            isFullScreen: isFullScreen,
+            width: paneWidth,
+            size: size,
+            showIntro: showIntro,
+            showSeason: showSeason,
+            highlightRightPane: highlightRightPane,
+            fitVideoHeight: fitVideoHeight,
+          );
+        },
+      );
+    });
+  }
+
+  double? _landscapeFitRatio(bool isFullScreen) {
+    final plCtr = videoDetailController.plPlayerController;
+    final ratio = videoDetailController.videoAspectRatio.value;
+    final fit = VideoBlackBarGeometry.isBlackBarFitActive(
+      enabled: PlPlayerController.adaptiveHorizontalBlackBar.value,
+      isContainFit: plCtr.videoFit.value == VideoFitType.contain,
+      isFullScreen: isFullScreen,
+      isPip: plCtr.isPipMode || plCtr.isDesktopPip || plCtr.isNativePip.value,
+      rotationDegrees: videoDetailController.rotateDegrees.value,
+      ratio: ratio,
     );
+    return fit ? ratio : null;
   }
 
   Widget _buildLandscapePanes({
@@ -1806,11 +1865,48 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     required bool showIntro,
     required bool showSeason,
     required bool highlightRightPane,
+    double? fitVideoHeight,
+  }) {
+    if (fitVideoHeight != null && !isFullScreen) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fitVideoHeight),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => _buildLandscapePanesContent(
+          isFullScreen: isFullScreen,
+          width: width,
+          size: size,
+          showIntro: showIntro,
+          showSeason: showSeason,
+          highlightRightPane: highlightRightPane,
+          videoHeight: value,
+        ),
+      );
+    }
+    return _buildLandscapePanesContent(
+      isFullScreen: isFullScreen,
+      width: width,
+      size: size,
+      showIntro: showIntro,
+      showSeason: showSeason,
+      highlightRightPane: highlightRightPane,
+      videoHeight: isFullScreen
+          ? size.height
+          : width / Style.aspectRatio16x9,
+    );
+  }
+
+  Widget _buildLandscapePanesContent({
+    required bool isFullScreen,
+    required double width,
+    required Size size,
+    required bool showIntro,
+    required bool showSeason,
+    required bool highlightRightPane,
+    required double videoHeight,
   }) {
     final videoWidth = isFullScreen ? size.width : width;
-    final height = width / Style.aspectRatio16x9;
-    final videoHeight = isFullScreen ? size.height : height;
-    final introHeight = max(0.0, size.height - height);
+    final introHeight = max(0.0, size.height - videoHeight);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

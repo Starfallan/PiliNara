@@ -1280,6 +1280,9 @@ abstract final class Pref {
   static bool get enableVerticalExpand =>
       _setting.get(SettingBoxKey.enableVerticalExpand, defaultValue: false);
 
+  static bool get adaptiveHorizontalBlackBar =>
+      _setting.get(SettingBoxKey.adaptiveHorizontalBlackBar, defaultValue: false);
+
   static double get defaultTextScale =>
       _setting.get(SettingBoxKey.defaultTextScale, defaultValue: 1.0);
 
