@@ -123,6 +123,7 @@ class _RenderHeaderLayout extends RenderBox
 
     // setOffset
     final actionsHeight = actionsSize.height;
+    double totalHeight = actionsHeight + subactionsSize.height;
 
     if (leading != null) {
       setOffset(
@@ -131,19 +132,18 @@ class _RenderHeaderLayout extends RenderBox
       );
     }
     if (title != null) {
-      final height = subtitle != null
-          ? titleSize.height + _kSubtitleHeight
-          : titleSize.height;
-      final titleDy = (actionsHeight - height) / 2;
+      final titleDy = (actionsHeight - titleSize.height) / 2;
       setOffset(
         title,
         Offset(leadingSize.width, titleDy),
       );
       if (subtitle != null) {
+        final subtitleDy = titleDy + titleSize.height;
         setOffset(
           subtitle,
-          Offset(leadingSize.width, titleDy + titleSize.height),
+          Offset(leadingSize.width, subtitleDy),
         );
+        totalHeight = math.max(totalHeight, subtitleDy + _kSubtitleHeight);
       }
 
       setOffset(
@@ -178,7 +178,7 @@ class _RenderHeaderLayout extends RenderBox
 
     size = constraints.constrainDimensions(
       maxWidth,
-      actionsHeight + subactionsSize.height,
+      totalHeight,
     );
   }
 
