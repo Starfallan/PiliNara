@@ -1,10 +1,6 @@
 import 'dart:io' show File, Platform;
 import 'dart:ui' show PlatformDispatcher;
 
-import 'package:PiliPlus/pages/audio/offline_controller.dart';
-import 'package:PiliPlus/pages/audio/online_controller.dart';
-import 'package:get/get.dart';
-
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart' show DetailItem;
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
@@ -28,6 +24,8 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_service_mpris/audio_service_mpris.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:get/get_core/src/get_main.dart';
+import 'package:get/get_instance/src/extension_instance.dart';
 import 'package:jni/jni.dart' show JStringExtension;
 import 'package:path/path.dart' as path;
 
@@ -144,80 +142,25 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> skipToNext() async {
-    final playOwner = PlPlayerController.playOwner;
-    if (playOwner != null && playOwner.type == null) {
-      return;
+  Future<void> skipToNext() {
+    if (onSkipToNext case final func?) {
+      return Future.sync(func);
     }
-    if (onSkipToNext != null) {
-      onSkipToNext?.call();
-      return;
-    }
-    // currentHeroTag 未设时退回上游的 playOwner 派发（两者都由视频页写入）
-    if (currentHeroTag == null) {
-      _findIntroController()?.nextPlay();
-      return;
-    }
-    // 优先匹配音频控制器（在线/离线听视频模式）
-    try {
-      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
-      if (ctr.playNext()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
-      if (ctr.playNext()) return;
-    } catch (_) {}
-    // 直接尝试 find，不检查 isRegistered
-    try {
-      final ctr = Get.find<UgcIntroController>(tag: currentHeroTag!);
-      if (ctr.nextPlay()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<PgcIntroController>(tag: currentHeroTag!);
-      if (ctr.nextPlay()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<LocalIntroController>(tag: currentHeroTag!);
-      if (ctr.nextPlay()) return;
-    } catch (_) {}
+    final intro = _findIntroController();
+    return intro == null
+        ? Future.syncValue(null)
+        : Future.sync(() => intro.nextPlay(manual: true));
   }
 
   @override
-  Future<void> skipToPrevious() async {
-    final playOwner = PlPlayerController.playOwner;
-    if (playOwner != null && playOwner.type == null) {
-      return;
+  Future<void> skipToPrevious() {
+    if (onSkipToPrevious case final func?) {
+      return Future.sync(func);
     }
-    if (onSkipToPrevious != null) {
-      onSkipToPrevious?.call();
-      return;
-    }
-    if (currentHeroTag == null) {
-      _findIntroController()?.prevPlay();
-      return;
-    }
-    // 优先匹配音频控制器（在线/离线听视频模式）
-    try {
-      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
-      if (ctr.playPrev()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
-      if (ctr.playPrev()) return;
-    } catch (_) {}
-    // 直接尝试 find，不检查 isRegistered
-    try {
-      final ctr = Get.find<UgcIntroController>(tag: currentHeroTag!);
-      if (ctr.prevPlay()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<PgcIntroController>(tag: currentHeroTag!);
-      if (ctr.prevPlay()) return;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<LocalIntroController>(tag: currentHeroTag!);
-      if (ctr.prevPlay()) return;
-    } catch (_) {}
+    final intro = _findIntroController();
+    return intro == null
+        ? Future.syncValue(null)
+        : Future.sync(() => intro.prevPlay(manual: true));
   }
 
   @override
@@ -294,32 +237,6 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     if (!mediaItem.isClosed) mediaItem.add(newMediaItem);
   }
 
-  bool _hasEpisodesByHeroTag() {
-    if (currentHeroTag == null) return false;
-    // 优先匹配音频控制器（在线/离线听视频模式）
-    try {
-      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
-      return ctr.playlist != null && ctr.playlist!.length > 1;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
-      return ctr.playlist != null && ctr.playlist!.length > 1;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<UgcIntroController>(tag: currentHeroTag!);
-      return ctr.hasEpisodes;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<PgcIntroController>(tag: currentHeroTag!);
-      return ctr.hasEpisodes;
-    } catch (_) {}
-    try {
-      final ctr = Get.find<LocalIntroController>(tag: currentHeroTag!);
-      return ctr.hasEpisodes;
-    } catch (_) {}
-    return false;
-  }
-
   Duration? _lastPos;
   _StatusConfig? _lastConfig;
   void onUpdateState(
@@ -330,9 +247,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
     required double speed,
     String? debugLabel,
   }) {
-    if (!enableBackgroundPlay ||
-        _item.isEmpty ||
-        !PlPlayerController.instanceExists()) {
+    if (!enableBackgroundPlay || _item.isEmpty) {
       return;
     }
 
@@ -372,9 +287,7 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   bool get _hasEpisodes {
-    return hasEpisodes?.call() ??
-        _findIntroController()?.hasEpisodes ??
-        _hasEpisodesByHeroTag();
+    return hasEpisodes?.call() ?? _findIntroController()?.hasEpisodes ?? false;
   }
 
   void _updateState(
@@ -539,8 +452,6 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       default:
         return;
     }
-    // if (kDebugMode) debugPrint("exist: ${PlPlayerController.instanceExists()}");
-    if (!PlPlayerController.instanceExists()) return;
     _item
       ..removeWhere((item) => item.id == id || item.id.endsWith(herotag))
       ..add(mediaItem);
