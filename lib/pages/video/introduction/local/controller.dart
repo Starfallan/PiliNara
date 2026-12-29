@@ -6,7 +6,6 @@ import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/stat_detail.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/services/download/download_library_service.dart';
-import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/scroll_offset_helper.dart';
@@ -47,8 +46,6 @@ class LocalIntroController extends CommonIntroController {
   @override
   void onChangeEpisode(BaseEpisodeItem episode) => throw UnimplementedError();
 
-  late final Set<String> aidSet = {};
-
   @override
   bool get hasEpisodes => list.length > 1;
 
@@ -83,43 +80,12 @@ class LocalIntroController extends CommonIntroController {
       onVideoDetailChange(list[this.index.value]);
     }
     if (this.index.value != 0) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        final (double offset, double remain) = calcFixedItemOffset(
-          index: index,
-          itemCount: list.length,
-          // bottomPadding: ignore view padding
-        );
-        try {
-          final state = videoDetailCtr.scrollKey.currentState;
-          if (state != null && state.mounted) {
-            final position =
-                (state.innerController as ExtendedNestedScrollController)
-                    .nestedPositions
-                    .first;
-            final adjustOffset = adjustScrollOffset(
-              offset: offset,
-              remain: remain,
-              viewportDimension: position.viewportDimension,
-            );
-            position.localJumpTo(adjustOffset);
-          } else if (videoDetailCtr.introScrollCtr?.hasClients ?? false) {
-            final position = videoDetailCtr.introScrollCtr!.position;
-            final adjustOffset = adjustScrollOffset(
-              offset: offset,
-              remain: remain,
-              viewportDimension: position.viewportDimension,
-            );
-            position.jumpTo(adjustOffset);
-          }
-        } catch (_) {
-          if (kDebugMode) rethrow;
-        }
-      });
+      SchedulerBinding.instance.addPostFrameCallback(jumpToCurr);
     }
   }
 
   final index = (-1).obs;
-  final list = RxList<BiliDownloadEntryInfo>();
+  final RxList<BiliDownloadEntryInfo> list = <BiliDownloadEntryInfo>[].obs;
 
   @override
   bool nextPlay({bool manual = false}) {
@@ -129,7 +95,7 @@ class LocalIntroController extends CommonIntroController {
       return true;
     } else {
       final playCtr = videoDetailCtr.plPlayerController;
-      if (playCtr.playRepeat == PlayRepeat.listCycle) {
+      if (playCtr.playRepeat == .listCycle) {
         if (list.length == 1) {
           if (playCtr.videoPlayerController case final ctr?) {
             ctr.seek(Duration.zero).whenComplete(ctr.play);
@@ -164,7 +130,6 @@ class LocalIntroController extends CommonIntroController {
       ..aid = entry.avid
       ..bvid = entry.bvid
       ..cid.value = entry.cid
-      ..args['dirPath'] = entry.entryDirPath
       ..initFileSource(entry)
       ..initPlayerIfNeeded(false);
     videoDetail
@@ -178,5 +143,40 @@ class LocalIntroController extends CommonIntroController {
 
   void onVideoDetailChange(BiliDownloadEntryInfo entry) {
     videoPlayerServiceHandler?.onVideoDetailChange(entry, entry.cid, heroTag);
+  }
+
+  void jumpToCurr([_]) {
+    final (double offset, double remain) = calcFixedItemOffset(
+      index: index.rawValue,
+      itemCount: list.length,
+    );
+    try {
+      final introScrollCtr = videoDetailCtr.introScrollCtr;
+      if (introScrollCtr != null && introScrollCtr.hasClients) {
+        final position = introScrollCtr.positions.last;
+        final adjustOffset = adjustScrollOffset(
+          offset: offset,
+          remain: remain,
+          viewportDimension: position.viewportDimension,
+        );
+        position.jumpTo(adjustOffset);
+      } else {
+        final state = videoDetailCtr.nestedKey.currentState;
+        if (state != null && state.mounted) {
+          final position =
+              (state.innerController as ExtendedNestedScrollController)
+                  .nestedPositions
+                  .first;
+          final adjustOffset = adjustScrollOffset(
+            offset: offset,
+            remain: remain,
+            viewportDimension: position.viewportDimension,
+          );
+          position.localJumpTo(adjustOffset);
+        }
+      }
+    } catch (_) {
+      if (kDebugMode) rethrow;
+    }
   }
 }

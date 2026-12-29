@@ -1,8 +1,9 @@
 import 'dart:io' show File, Platform;
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:PiliPlus/pages/audio/offline_controller.dart';
+import 'package:PiliPlus/pages/audio/online_controller.dart';
 import 'package:get/get.dart';
-import 'package:PiliPlus/pages/audio/controller.dart';
 
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart' show DetailItem;
@@ -157,9 +158,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       _findIntroController()?.nextPlay();
       return;
     }
-    // 优先匹配 AudioController（听视频模式）
+    // 优先匹配音频控制器（在线/离线听视频模式）
     try {
-      final ctr = Get.find<AudioController>(tag: currentHeroTag!);
+      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
+      if (ctr.playNext()) return;
+    } catch (_) {}
+    try {
+      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
       if (ctr.playNext()) return;
     } catch (_) {}
     // 直接尝试 find，不检查 isRegistered
@@ -191,9 +196,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
       _findIntroController()?.prevPlay();
       return;
     }
-    // 优先匹配 AudioController（听视频模式）
+    // 优先匹配音频控制器（在线/离线听视频模式）
     try {
-      final ctr = Get.find<AudioController>(tag: currentHeroTag!);
+      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
+      if (ctr.playPrev()) return;
+    } catch (_) {}
+    try {
+      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
       if (ctr.playPrev()) return;
     } catch (_) {}
     // 直接尝试 find，不检查 isRegistered
@@ -287,9 +296,13 @@ class VideoPlayerServiceHandler extends BaseAudioHandler with SeekHandler {
 
   bool _hasEpisodesByHeroTag() {
     if (currentHeroTag == null) return false;
-    // 优先匹配 AudioController（听视频模式）
+    // 优先匹配音频控制器（在线/离线听视频模式）
     try {
-      final ctr = Get.find<AudioController>(tag: currentHeroTag!);
+      final ctr = Get.find<OnlineAudioController>(tag: currentHeroTag!);
+      return ctr.playlist != null && ctr.playlist!.length > 1;
+    } catch (_) {}
+    try {
+      final ctr = Get.find<OfflineAudioController>(tag: currentHeroTag!);
       return ctr.playlist != null && ctr.playlist!.length > 1;
     } catch (_) {}
     try {

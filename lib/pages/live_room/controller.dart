@@ -27,7 +27,6 @@ import 'package:PiliPlus/pages/common/publish/publish_route.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/fans_medal/controller.dart';
 import 'package:PiliPlus/pages/live_room/send_danmaku/view.dart';
-import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
@@ -142,12 +141,11 @@ class LiveRoomController extends GetxController
     }
   }
 
-  /// 退休小窗保活的旧直播 controller：清理定时器、弹幕流、点赞防抖与粉丝牌 controller
+  /// 退休小窗保活的旧直播 controller：清理定时器、弹幕流与粉丝牌 controller
   void disposeAfterPip() {
     isInPipMode.value = false;
     _unbindNeedsPlayerInitIfOwned();
     stopService();
-    _stopLiveLikeTimer();
     danmakuController = null;
     Get.delete<FansMedalController>(tag: heroTag);
   }
@@ -170,7 +168,7 @@ class LiveRoomController extends GetxController
 
     final Future<void> urlFuture;
     if (isReturningFromPip) {
-      isPortrait.value = plPlayerController.isVertical;
+      isVertical.value = plPlayerController.isVertical;
       isLoaded.value = true;
       // 播放器无需重建，但 stream/ruid/liveTime 等元数据随旧 controller 丢失，
       // 必须重新拉取；playerInit 会因 isReturningFromPip 跳过数据源初始化
@@ -211,7 +209,7 @@ class LiveRoomController extends GetxController
           NetworkSource(videoSource: videoUrl!, audioSource: null),
           isLive: true,
           autoplay: autoplay,
-          isVertical: isPortrait.value,
+          isVertical: isVertical.value,
           autoFullScreenFlag: autoFullScreenFlag,
           roomId: roomId,
         )
@@ -264,7 +262,7 @@ class LiveRoomController extends GetxController
       // live time
       liveTime.value = response.liveTime;
       _startLiveTimeTimer();
-      isPortrait.value = response.isPortrait ?? false;
+      isVertical.value = response.isPortrait ?? false;
       stream = playurl.stream;
       _initStreamIndex();
       await Future.wait([

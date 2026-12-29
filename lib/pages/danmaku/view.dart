@@ -20,7 +20,6 @@ class PlDanmaku extends StatefulWidget {
   final bool isPipMode;
   final bool isFullScreen;
   final bool isFileSource;
-  final Size size;
 
   const PlDanmaku({
     super.key,
@@ -29,7 +28,6 @@ class PlDanmaku extends StatefulWidget {
     this.isPipMode = false,
     required this.isFullScreen,
     required this.isFileSource,
-    required this.size,
   });
 
   @override
@@ -101,6 +99,9 @@ class _PlDanmakuState extends State<PlDanmaku> {
         playerController.danmakuMaskPath.addListener(_onMaskPathChanged);
         _onMaskPathChanged();
       }
+    }
+    if (widget.cid != oldWidget.cid) {
+      _plDanmakuController.reset(widget.cid);
     }
   }
 
@@ -247,21 +248,23 @@ class _PlDanmakuState extends State<PlDanmaku> {
             ? playerController.danmakuOpacity.value
             : 0,
         duration: const Duration(milliseconds: 100),
-        child: DanmakuScreen<DanmakuExtra>(
-          createdController: (e) {
-            if (kDebugMode) {
-              debugPrint(
-                '[PlDanmaku] created canvas controller state=${identityHashCode(this)} '
-                'cid=${widget.cid} controller=${identityHashCode(e)}',
-              );
-            }
-            playerController.danmakuController = _controller = e;
-            if (!widget.isPipMode) {
-              e.setMask(playerController.danmakuMaskPath.value);
-            }
-          },
-          option: option,
-          size: widget.size,
+        child: LayoutBuilder(
+          builder: (context, constraints) => DanmakuScreen<DanmakuExtra>(
+            createdController: (e) {
+              if (kDebugMode) {
+                debugPrint(
+                  '[PlDanmaku] created canvas controller state=${identityHashCode(this)} '
+                  'cid=${widget.cid} controller=${identityHashCode(e)}',
+                );
+              }
+              playerController.danmakuController = _controller = e;
+              if (!widget.isPipMode) {
+                e.setMask(playerController.danmakuMaskPath.value);
+              }
+            },
+            option: option,
+            size: constraints.biggest,
+          ),
         ),
       ),
     );

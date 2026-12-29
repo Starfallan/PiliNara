@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/back_detector.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/main.dart' show onAppBack, onAppKeyEvent;
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_layout.dart';

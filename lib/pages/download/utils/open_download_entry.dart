@@ -7,12 +7,16 @@ Future<void> openDownloadEntry({
   required BiliDownloadEntryInfo entry,
   DownloadVideoPlayContext? playContext,
 }) async {
+  if (entry.audioOnly) {
+    entry.toAudioPage();
+    return;
+  }
   final future = PageUtils.toVideoPage(
     aid: entry.avid,
     cid: entry.cid,
     cover: entry.cover,
     title: entry.showTitle,
-    isVertical: entry.pageData?.isVertical ?? false,
+    dimension: entry.pageData?.dimension,
     extraArguments: {
       'sourceType': SourceType.file,
       'entry': entry,

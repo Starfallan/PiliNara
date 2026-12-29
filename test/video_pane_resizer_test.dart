@@ -39,11 +39,11 @@ void main() {
     await Pref.saveVideoPaneShowDragHandle(false);
     expect(Pref.videoPaneShowDragHandle, isFalse);
     expect(Pref.videoPaneRatio, 0.6);
-    await GStorage.setting.put(SettingBoxKey.dynamicDetailRatio, [60.0, 40.0]);
+    await GStorage.setting.put(SettingBoxKey.showViewPoints, false);
     await Pref.saveVideoPaneRatio(null);
     expect(Pref.videoPaneRatio, isNull);
     expect(GStorage.setting.containsKey(SettingBoxKey.videoPaneRatio), isFalse);
-    expect(Pref.dynamicDetailRatio, [60.0, 40.0]);
+    expect(Pref.showViewPoints, isFalse);
   });
 
   test('both panels and introduction remain within fixed bounds', () {

@@ -1,7 +1,8 @@
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/pages/video/widgets/header_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_layout.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/player_control_face.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -291,8 +292,8 @@ class _FullscreenLayoutEditorState extends State<FullscreenLayoutEditor> {
       for (final item in header.skip(3).where(_supported)) _slot(item, PlayerLayoutRegion.header),
       _fixed(const Icon(Icons.more_vert_outlined, size: 19, color: Colors.white), '更多'),
     ];
-    return PlayerBar(
-      left: Row(
+    return HeaderLayout(
+      leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _fixed(const Icon(FontAwesomeIcons.arrowLeft, size: 15, color: Colors.white), '返回'),
@@ -309,7 +310,8 @@ class _FullscreenLayoutEditorState extends State<FullscreenLayoutEditor> {
           style: const TextStyle(color: Colors.white, fontSize: 16),
         ),
       ),
-      right: Row(mainAxisSize: MainAxisSize.min, children: right),
+      subtitle: null,
+      actions: Row(mainAxisSize: MainAxisSize.min, children: right),
     );
   }
 
@@ -512,7 +514,7 @@ class _FullscreenLayoutEditorState extends State<FullscreenLayoutEditor> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: ViewSafeArea(
+        body: ViewSafeArea.only(
           top: widget.isMobile && _isPortrait && !widget.removeSafeArea,
           left: !widget.removeSafeArea,
           right: !widget.removeSafeArea,

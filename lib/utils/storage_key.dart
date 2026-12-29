@@ -47,7 +47,8 @@ abstract final class SettingBoxKey {
       videoSaturation = 'videoSaturation',
       videoGamma = 'videoGamma',
       videoHue = 'videoHue',
-      audioDelayMs = 'audioDelayMs';
+      audioDelayMs = 'audioDelayMs',
+      showImageViewProgress = 'showImageViewProgress';
 
   static const String enableVerticalExpand = 'enableVerticalExpand',
       feedBackEnable = 'feedBackEnable',
@@ -186,7 +187,7 @@ abstract final class SettingBoxKey {
       banWordForDyn = 'banWordForDyn',
       enableLog = 'enableLog',
       memberTab = 'memberTab',
-      dynamicDetailRatio = 'dynamicDetailRatio',
+      dynamicDetailRatioV2 = 'dynamicDetailRatioV2',
       directExitOnBack = 'directExitOnBack',
       quickFavId = 'quickFavId',
       showFsScreenshotBtn = 'showFsScreenshotBtn',

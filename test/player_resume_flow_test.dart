@@ -109,7 +109,7 @@ class _BlockController extends GetxController with BlockMixin {
   @override
   int get currPosInMilliseconds => player.state.position.inMilliseconds;
   @override
-  Future<void> seekTo(Duration duration, {bool userInitiated = true}) =>
+  Future<void> onSeek(Duration duration, {bool userInitiated = true}) =>
       controller.seekTo(duration, userInitiated: userInitiated);
 }
 

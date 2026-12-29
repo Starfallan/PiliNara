@@ -7,7 +7,7 @@ import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
-import 'package:PiliPlus/pages/audio/controller.dart';
+import 'package:PiliPlus/pages/audio/online_controller.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
@@ -208,7 +208,7 @@ void main() {
 
       final audioPlayer = _FakePlayer()
         ..state.duration = const Duration(minutes: 10);
-      final audioController = AudioController()
+      final audioController = OnlineAudioController()
         ..attachForTesting(
           testPlayer: audioPlayer,
           videoDetailController: videoController,

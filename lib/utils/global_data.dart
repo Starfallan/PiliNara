@@ -2,7 +2,7 @@ import 'package:get/get.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 class GlobalData {
-  int imgQuality = Pref.picQuality;
+  late int imgQuality = Pref.picQuality;
 
   num? coins;
 
@@ -12,19 +12,21 @@ class GlobalData {
     }
   }
 
-  Set<int> blackMids = Pref.blackMids;
+  late Set<int> blackMids = Pref.blackMids;
 
-  Set<int> dynamicsBlockedMids = Pref.dynamicsBlockedMids;
+  late Set<int> dynamicsBlockedMids = Pref.dynamicsBlockedMids;
 
-  Map<int, String> whitelistMids = Pref.whitelistMids;
+  late Map<int, String> whitelistMids = Pref.whitelistMids;
 
-  Map<int, String> remarkMids = Pref.remarkMids;
+  late Map<int, String> remarkMids = Pref.remarkMids;
 
-  Map<int, String> recommendBlockedMids = Pref.recommendBlockedMids;
+  late Map<int, String> recommendBlockedMids = Pref.recommendBlockedMids;
 
-  bool dynamicsWaterfallFlow = Pref.dynamicsWaterfallFlow;
+  late bool dynamicsWaterfallFlow = Pref.dynamicsWaterfallFlow;
 
-  bool showMedal = Pref.showMedal;
+  late bool showMedal = Pref.showMedal;
+
+  late bool horizontalScreen = Pref.horizontalScreen;
 
   bool remarkReplaceName = Pref.remarkReplaceName;
 

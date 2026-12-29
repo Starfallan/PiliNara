@@ -32,6 +32,7 @@ import 'package:PiliPlus/plugin/pl_player/models/speed_lock_hint.dart';
 import 'package:PiliPlus/plugin/pl_player/models/video_fit_type.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/danmaku_options.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/screenshot_layout.dart';
 import 'package:PiliPlus/services/live_pip_overlay_service.dart';
 import 'package:PiliPlus/services/pip_overlay_service.dart';
 import 'package:PiliPlus/services/service_locator.dart';
@@ -46,6 +47,7 @@ import 'package:PiliPlus/utils/extension/box_ext.dart';
 import 'package:PiliPlus/utils/extension/native_geometry_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -351,6 +353,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (window == null) return;
 
     isDesktopPip = false;
+    isFullScreen.value = false;
     WindowController.instance.setDesktopPipState(false);
     if (showWindowTitleBar) window.titleBarStyle = .normal;
     window
@@ -367,6 +370,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (isFullScreen.value) return;
 
     isDesktopPip = true;
+    isFullScreen.value = true;
     WindowController.instance.setDesktopPipState(true);
 
     _lastWindowBounds = window.bounds;
@@ -2106,11 +2110,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _speedLockHintTimer = null;
   }
 
-  bool get isCompleted =>
-      videoPlayerController!.state.completed ||
-      durationInMilliseconds - positionInMilliseconds <= 50;
+  bool get isCompleted {
+    // The overlay can rebuild before the native player exists or after disposal.
+    final player = _videoPlayerController;
+    if (player == null || player.disposed) return false;
+    return player.state.completed ||
+        (durationInMilliseconds > 0 &&
+            durationInMilliseconds - player.state.position.inMilliseconds <=
+                50);
+  }
 
-  void toggleDanmaku({bool showToast = false}) {
+  void toggleDanmaku() {
     final newVal = !enableShowDanmakuAdaptive.value;
     enableShowDanmakuAdaptive.value = newVal;
     if (!tempPlayerConf) {
@@ -2121,17 +2131,17 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         newVal,
       );
     }
-    if (showToast) {
-      SmartDialog.showToast(newVal ? '已开启弹幕' : '已关闭弹幕');
-    }
   }
 
   // 双击播放、暂停
   Future<void> onDoubleTapCenter() async {
+    final player = _videoPlayerController;
+    if (player == null || player.disposed) return;
     if (!isLive && isCompleted) {
       await seekTo(Duration.zero);
+      if (_videoPlayerController != player || player.disposed) return;
       await _rawPlay();
-    } else if (videoPlayerController!.state.playing) {
+    } else if (player.state.playing) {
       await pause();
     } else {
       await _rawPlay();
@@ -2219,7 +2229,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   double screenRatio = 0.0;
   bool isManualFS = true;
   late final FullScreenMode mode = Pref.fullScreenMode;
-  late final horizontalScreen = Pref.horizontalScreen;
+  late final horizontalScreen = GlobalData().horizontalScreen;
   late final removeSafeArea = Pref.removeSafeArea;
 
   Future<void>? changeOrientation({
@@ -3167,28 +3177,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             },
             child: GestureDetector(
               onTap: save,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: min(MediaQuery.widthOf(context) / 3, 350),
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          width: 5,
-                          color: ColorScheme.of(context).surface,
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: RawImage(image: image),
-                      ),
-                    ),
-                  ),
-                ),
+              child: ScreenshotLayout(
+                color: ColorScheme.of(context).onInverseSurface,
+                child: RawImage(image: image),
               ),
             ),
           );

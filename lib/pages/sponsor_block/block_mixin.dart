@@ -368,7 +368,7 @@ mixin BlockMixin on GetxController {
     }
   }
 
-  Future<void>? seekTo(Duration duration, {bool userInitiated = true});
+  Future<void>? onSeek(Duration duration, {bool userInitiated = true});
 
   void _skipToast(
     SegmentModel item, {
@@ -399,7 +399,7 @@ mixin BlockMixin on GetxController {
   }) async {
     try {
       final seekTargetMs = _clampTargetMs(targetMs ?? item.segment.$2);
-      await seekTo(
+      await onSeek(
         Duration(milliseconds: seekTargetMs),
         userInitiated: userInitiated,
       );

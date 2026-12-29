@@ -8,6 +8,8 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
+import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/history/list.dart';
 import 'package:PiliPlus/pages/history/base_controller.dart';
@@ -61,18 +63,14 @@ class _HistoryPageState extends State<HistoryPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final padding = MediaQuery.viewPaddingOf(context);
     Widget child = refreshIndicator(
       onRefresh: _historyController.onRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _historyController.scrollController,
         slivers: [
-          SliverPadding(
-            padding: EdgeInsets.only(
-              top: 7,
-              bottom: padding.bottom + 100,
-            ),
+          ViewSliverSafeArea.bottom(
+            minTop: 7,
             sliver: Obx(
               () => _buildBody(_historyController.loadingState.value),
             ),
@@ -100,8 +98,7 @@ class _HistoryPageState extends State<HistoryPage>
               ctr: currCtr(),
               child: _buildAppBar,
             ),
-            body: Padding(
-              padding: .only(left: padding.left, right: padding.right),
+            body: ViewSafeArea.horizontal(
               child: Obx(() {
                 final tabs = _historyController.tabs;
                 if (tabs.isEmpty) {

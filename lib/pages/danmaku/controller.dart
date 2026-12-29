@@ -51,13 +51,12 @@ class PlDanmakuController {
     }
   }
 
-  final int _cid;
-  final PlPlayerController _plPlayerController;
   final bool _mergeDanmaku;
   final bool _isFileSource;
-
   late final _isLogin = Accounts.main.isLogin;
+  final PlPlayerController _plPlayerController;
 
+  late int _cid;
   final Map<int, List<DanmakuElem>> _dmSegMap = HashMap();
   final Map<int, List<DanmakuElem>> _rawDmSegMap = HashMap();
   final Map<int, List<DanmakuElem>> _pendingTailSegMap = HashMap();
@@ -132,6 +131,27 @@ class PlDanmakuController {
     _mergedSeg.clear();
     _mergingSeg.clear();
     _downloadQueue.clear();
+  }
+
+  void reset(int cid) {
+    _cid = cid;
+    if (_mergeDanmaku) {
+      _mergeWorker.cancelOwner(_workerOwnerId);
+    }
+    _dmSegMap.clear();
+    _rawDmSegMap.clear();
+    _pendingTailSegMap.clear();
+    _prefetchRetryAtMs.clear();
+    _prefetchFailureCount.clear();
+    _missingSeg.clear();
+    _receivedSeg.clear();
+    _requestedSeg.clear();
+    _queuedSeg.clear();
+    _earlyMergedSeg.clear();
+    _mergedSeg.clear();
+    _mergingSeg.clear();
+    _downloadQueue.clear();
+    _fileMaxSegment = null;
   }
 
   static int calcSegment(int progress) {

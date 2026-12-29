@@ -1,7 +1,20 @@
-import 'dart:async';
+import 'dart:async' show Timer;
+import 'dart:ui' show VoidCallback;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
+import 'package:flutter/gestures.dart'
+    show
+        GestureRecognizer,
+        PointerDeviceKind,
+        Offset,
+        GestureArenaEntry,
+        PointerDownEvent,
+        PointerEvent,
+        PointerMoveEvent,
+        PointerUpEvent,
+        PointerCancelEvent,
+        GestureDisposition,
+        kTouchSlop,
+        GestureBinding;
 
 /// Recognizes a two-finger double-tap touch gesture without interfering with
 /// single-finger taps, single-finger double-taps, or two-finger pinch/scale.

@@ -523,7 +523,7 @@ class _DownloadFolderPageState extends State<DownloadFolderPage>
           fab: playable && !enableMultiSelect ? _buildPlayFab() : null,
           body: CustomScrollView(
             slivers: [
-              ViewSliverSafeArea(
+              ViewSliverSafeArea.all(
                 sliver: Obx(() {
                   if (_resolved.isEmpty) {
                     return const SliverToBoxAdapter(

@@ -4,16 +4,17 @@ import 'dart:io';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 
 LoginAccount _account() => LoginAccount(
-  BiliCookieJar.fromJson({
+  cookieJar: BiliCookieJar.fromJson({
     'DedeUserID': '123',
     'bili_jct': 'csrf',
   }),
-  'access-key',
-  'refresh-token',
+  accessKey: 'access-key',
+  refresh: 'refresh-token',
 );
 
 void main() {
@@ -23,6 +24,8 @@ void main() {
     tempDir = await Directory.systemTemp.createTemp('pilinara-account-test-');
     Hive.init(tempDir.path);
     GStorage.regAdapter();
+    GStorage.setting = await Hive.openBox('setting');
+    await GStorage.setting.put(SettingBoxKey.buvid, 'test-buvid');
     Accounts.account = await Hive.openBox<LoginAccount>('account');
   });
 

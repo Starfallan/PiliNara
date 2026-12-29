@@ -29,12 +29,18 @@ class PiliLogger extends Logger {
     StackTrace? stackTrace,
     DateTime? time,
   }) {
+    bool enableLog = false;
+    try {
+      enableLog = Pref.enableLog;
+    } catch (_) {
+      // Hive setting 尚未初始化（启动早期或单测环境）
+    }
     // 如果日志开关关闭，且不是调试模式，则直接返回，不处理任何逻辑（节省性能）
-    if (!Pref.enableLog && !kDebugMode) {
+    if (!enableLog && !kDebugMode) {
       return;
     }
 
-    if (Pref.enableLog && (level == Level.error || level == Level.fatal)) {
+    if (enableLog && (level == Level.error || level == Level.fatal)) {
       try {
         Catcher2.reportCheckedError(error ?? message ?? 'Unknown error', stackTrace);
       } catch (e) {

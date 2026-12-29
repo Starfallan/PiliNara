@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
@@ -36,11 +37,11 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
     return fabAnimWrapper(
       child: SimpleScaffold(
         appBar: AppBar(title: const Text('比赛详情')),
-        body: ViewSafeArea(
+        body: ViewSafeArea.horizontal(
           child: refreshIndicator(
             onRefresh: controller.onRefresh,
             child: CustomScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
+              physics: ReloadScrollPhysics(controller: controller),
               slivers: [
                 Obx(() => _buildInfo(controller.infoState.value)),
                 buildReplyHeader(),
@@ -85,7 +86,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
             ),
           ),
         ),
-        body: ViewSafeArea(
+        body: ViewSafeArea.horizontal(
           child: VideoReplyReplyPanel(
             enableSlide: false,
             id: id,

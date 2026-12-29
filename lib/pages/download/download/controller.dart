@@ -1,3 +1,4 @@
+import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/download/download_folder.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart'
@@ -27,6 +28,18 @@ class DownloadController extends GetxController
 
   @override
   RxList<DownloadSeasonInfo> get state => seasons;
+
+  List<BiliDownloadEntryInfo> get episodes {
+    final episodes = <BiliDownloadEntryInfo>[];
+    for (final seaon in seasons) {
+      for (final page in seaon.pages) {
+        final items = page.entries..sort(downloadEntrySort);
+        final completed = items.where((e) => e.isCompleted);
+        episodes.addAllIf(completed.isNotEmpty, completed);
+      }
+    }
+    return episodes;
+  }
 
   @override
   void onRemove() {

@@ -1,5 +1,5 @@
-import 'dart:math';
-
+import 'package:PiliPlus/common/widgets/modal_bottom_sheet_layout.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/search/article_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
@@ -60,19 +60,16 @@ class SearchArticleController
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
+      constraints: const BoxConstraints(),
       builder: (context) => StatefulBuilder(
         builder: (context, setState) {
           final theme = Theme.of(context);
-          return SingleChildScrollView(
-            padding: EdgeInsets.only(
-              top: 20,
-              left: 16,
-              right: 16,
-              bottom: 100 + MediaQuery.viewPaddingOf(context).bottom,
-            ),
+          final child = SingleChildScrollView(
+            child: ViewSafeArea.bottom(
+              minTop: 20,
+              minLeft: 16,
+              minRight: 16,
+              minBottom: 100,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,9 +128,10 @@ class SearchArticleController
                 buildKeywordFilterSection(context, theme, setState),
               ],
             ),
-          );
-        },
-      ),
+          ),
+        );
+        return ModalBottomSheetLayout.width(child: child);
+      }),
     );
   }
 }

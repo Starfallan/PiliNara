@@ -1,11 +1,13 @@
+import 'dart:async' show StreamSubscription;
+
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
-import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/expandable.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
+import 'package:PiliPlus/common/widgets/icon/custom_icons.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
@@ -28,6 +30,7 @@ import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/action_item.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/page.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/season.dart';
+import 'package:PiliPlus/pages/video/introduction/ugc/widgets/ugc_intro_layout.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/bili_colors.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -55,20 +58,21 @@ class UgcIntroPanel extends StatefulWidget {
   const UgcIntroPanel({
     super.key,
     required this.heroTag,
+    required this.isPortrait,
+    required this.expandable,
     required this.showAiBottomSheet,
     required this.showAiChatBottomSheet,
     required this.showEpisodes,
     required this.onShowMemberPage,
-    required this.isPortrait,
-    required this.isHorizontal,
   });
+
   final String heroTag;
+  final bool isPortrait;
+  final bool expandable;
   final Function showAiBottomSheet;
   final VoidCallback showAiChatBottomSheet;
   final ShowEpisodes showEpisodes;
   final ValueChanged<int> onShowMemberPage;
-  final bool isPortrait;
-  final bool isHorizontal;
 
   @override
   State<UgcIntroPanel> createState() => _UgcIntroPanelState();
@@ -76,9 +80,9 @@ class UgcIntroPanel extends StatefulWidget {
 
 class _UgcIntroPanelState extends State<UgcIntroPanel> {
   late ColorScheme colorScheme;
+  late final StreamSubscription _listener;
   late final UgcIntroController introController;
-  late final VideoDetailController videoDetailCtr =
-      Get.find<VideoDetailController>(tag: widget.heroTag);
+  late final videoDetailCtr = introController.videoDetailCtr;
 
   @override
   void initState() {
@@ -87,6 +91,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
       UgcIntroController.new,
       tag: widget.heroTag,
     );
+    _listener = introController.videoDetail.listen((_) => setState(() {}));
   }
 
   @override
@@ -96,124 +101,112 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   }
 
   @override
+  void dispose() {
+    _listener.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isPortrait = widget.isPortrait;
-    final isHorizontal = !isPortrait && widget.isHorizontal;
-    return SliverPadding(
-      padding: const .only(
-        left: Style.safeSpace,
-        right: Style.safeSpace,
-        top: 10,
-      ),
-      sliver: Obx(
-        () {
-          final videoDetail = introController.videoDetail.value;
-          final isLoading = videoDetail.bvid == null;
-          return SliverToBoxAdapter(
-            child: GestureDetector(
-              onTap: isLoading
-                  ? null
-                  : () {
-                      feedBack();
-                      introController.expand.toggle();
-                    },
-              child: TranslucentColumn(
-                crossAxisAlignment: .start,
-                children: [
-                  NoTranslucentArea(
-                    child: _buildOwnerInfo(
-                      isLoading,
-                      isPortrait,
-                      isHorizontal,
-                      videoDetail,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _buildTitle(isLoading, isHorizontal, videoDetail),
-                  const SizedBox(height: 8),
-                  Stack(
-                    clipBehavior: .none,
-                    children: [
-                      _buildInfo(videoDetail.stat, videoDetail.pubdate),
-                      if (introController.enableAi) _aiBtn,
-                    ],
-                  ),
-                  if (introController.showArgueMsg)
-                    if (videoDetail.argueInfo?.argueMsg case final argueMsg?
-                        when argueMsg.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      _buildArgueInfo(argueMsg),
-                    ],
-                  if (isHorizontal && PlatformUtils.isDesktop)
-                    ..._infos(videoDetail)
-                  else
-                    Obx(
-                      () => AnimatedHeightWidgetExt(
-                        expand: introController.expand.value,
-                        duration: const Duration(milliseconds: 300),
-                        child: TranslucentColumn(
-                          mainAxisSize: .min,
-                          crossAxisAlignment: .start,
-                          children: _infos(videoDetail),
-                        ),
-                      ),
-                    ),
-                  Obx(
-                    () => introController.status.value
-                        ? const SizedBox.shrink()
-                        : Center(
-                            child: TextButton.icon(
-                              icon: const Icon(Icons.refresh),
-                              onPressed: () {
-                                introController
-                                  ..status.value = true
-                                  ..queryVideoIntro();
-                                if (videoDetailCtr.videoUrl.isNullOrEmpty &&
-                                    !videoDetailCtr.isQuerying) {
-                                  videoDetailCtr.queryVideoUrl();
-                                }
-                              },
-                              label: const Text("点此重新加载"),
-                            ),
-                          ),
-                  ),
-                  // 点赞收藏转发 布局样式2
-                  if (!isHorizontal) ...[
-                    const SizedBox(height: 8),
-                    actionGrid(
-                      context,
-                      isLoading,
-                      introController,
-                      videoDetail.stat,
-                    ),
-                  ],
-                  // 合集
-                  if (!isLoading &&
-                      (isPortrait ||
-                          !videoDetailCtr
-                              .plPlayerController
-                              .horizontalSeasonPanel)) ...[
-                    if (videoDetail.hasSeason)
-                      NoTranslucentArea(
-                        child: SeasonPanel(
-                          showEpisodes: widget.showEpisodes,
-                          ugcIntroController: introController,
-                        ),
-                      ),
-                    if (videoDetail.hasParts)
-                      NoTranslucentArea(
-                        child: PagePanel(
-                          ugcIntroController: introController,
-                          bvid: introController.bvid,
-                          showEpisodes: widget.showEpisodes,
-                        ),
-                      ),
-                  ],
-                ],
+    final expandable = widget.expandable;
+
+    final videoDetail = introController.videoDetail.value;
+    final isLoading = videoDetail.bvid == null;
+
+    final user = _buildOwnerInfo(isPortrait, videoDetail);
+
+    Widget stat = _buildInfo(videoDetail.stat, videoDetail.pubdate);
+    if (introController.enableAi) {
+      stat = Stack(clipBehavior: .none, children: [stat, _aiBtn]);
+    }
+
+    final body = GestureDetector(
+      onTap: isLoading
+          ? null
+          : () => {feedBack(), introController.expand.toggle()},
+      child: TranslucentColumn(
+        crossAxisAlignment: .start,
+        children: [
+          const SizedBox(height: 8),
+          _buildTitle(isLoading, expandable, videoDetail),
+          const SizedBox(height: 8),
+          stat,
+          if (introController.showArgueMsg)
+            if (videoDetail.argueInfo?.argueMsg case final argueMsg?
+                when argueMsg.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              _buildArgueInfo(argueMsg),
+            ],
+          if (!expandable && PlatformUtils.isDesktop)
+            ..._infos(videoDetail)
+          else
+            Obx(
+              () => AnimatedHeightWidgetExt(
+                expand: introController.expand.value,
+                duration: const Duration(milliseconds: 300),
+                child: TranslucentColumn(
+                  mainAxisSize: .min,
+                  crossAxisAlignment: .start,
+                  children: _infos(videoDetail),
+                ),
               ),
             ),
-          );
-        },
+          Obx(
+            () => introController.status.value
+                ? const SizedBox.shrink()
+                : Center(
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.refresh),
+                      onPressed: () {
+                        introController
+                          ..status.value = true
+                          ..queryVideoIntro();
+                        if (videoDetailCtr.videoUrl.isNullOrEmpty &&
+                            !videoDetailCtr.isQuerying) {
+                          videoDetailCtr.queryVideoUrl();
+                        }
+                      },
+                      label: const Text("点此重新加载"),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+
+    final actions = actionGrid(isLoading, videoDetail.stat);
+
+    Widget? season, part;
+    if (!isLoading &&
+        (isPortrait ||
+            !videoDetailCtr.plPlayerController.horizontalSeasonPanel)) {
+      if (videoDetail.hasSeason) {
+        season = SeasonPanel(
+          showEpisodes: widget.showEpisodes,
+          ugcIntroController: introController,
+        );
+      }
+      if (videoDetail.hasParts) {
+        part = PagePanel(
+          ugcIntroController: introController,
+          bvid: introController.bvid,
+          showEpisodes: widget.showEpisodes,
+        );
+      }
+    }
+
+    return SliverPadding(
+      padding: const .fromLTRB(Style.safeSpace, 10, Style.safeSpace, 0),
+      sliver: SliverUgcIntro(
+        child: UgcIntroLayout(
+          isPortrait: isPortrait,
+          user: user,
+          body: body,
+          actions: actions,
+          season: season,
+          part: part,
+        ),
       ),
     );
   }
@@ -242,12 +235,12 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
 
   Widget _buildTitle(
     bool isLoading,
-    bool isHorizontal,
+    bool expandable,
     VideoDetailData videoDetail,
   ) {
     if (isLoading) {
       return _buildVideoTitle(videoDetail);
-    } else if (isHorizontal && PlatformUtils.isDesktop) {
+    } else if (!expandable && PlatformUtils.isDesktop) {
       return _buildVideoTitle(videoDetail, isSelectable: true);
     }
     return Obx(
@@ -471,12 +464,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     );
   }
 
-  Widget actionGrid(
-    BuildContext context,
-    bool isLoading,
-    UgcIntroController introController,
-    VideoStat? stat,
-  ) {
+  Widget actionGrid(bool isLoading, VideoStat? stat) {
     return SizedBox(
       height: 48,
       child: Row(
@@ -725,70 +713,48 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
   }
 
   Widget _buildOwnerInfo(
-    bool isLoading,
     bool isPortrait,
-    bool isHorizontal,
     VideoDetailData videoDetail,
   ) {
     final mid = videoDetail.owner?.mid;
+    if (videoDetail.staff case final staff? when staff.isNotEmpty) {
+      return SingleChildScrollView(
+        scrollDirection: .horizontal,
+        hitTestBehavior: .translucent,
+        physics: ReloadScrollPhysics(controller: introController),
+        child: Row(
+          spacing: 25,
+          children: staff.map((e) => _buildStaff(isPortrait, mid, e)).toList(),
+        ),
+      );
+    }
     return Row(
       children: [
-        if (videoDetail.staff case final staff? when staff.isNotEmpty)
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: .horizontal,
-              hitTestBehavior: .translucent,
-              physics: ReloadScrollPhysics(controller: introController),
-              child: Row(
-                spacing: 25,
-                children: staff
-                    .map((e) => _buildStaff(isPortrait, mid, e))
-                    .toList(),
-              ),
-            ),
-          )
-        else ...[
-          Expanded(
-            child: Align(
-              alignment: .centerLeft,
-              child: _buildAvatar(
-                () {
-                  if (mid != null) {
-                    feedBack();
-                    if (!isPortrait && introController.horizontalMemberPage) {
-                      widget.onShowMemberPage(mid);
-                    } else {
-                      Get.toNamed(
-                        '/member?mid=$mid&from_view_aid=${videoDetailCtr.aid}',
-                      );
-                    }
+        Expanded(
+          child: Align(
+            alignment: .centerLeft,
+            child: _buildAvatar(
+              () {
+                if (mid != null) {
+                  feedBack();
+                  if (!isPortrait && introController.horizontalMemberPage) {
+                    widget.onShowMemberPage(mid);
+                  } else {
+                    Get.toNamed(
+                      '/member?mid=$mid&from_view_aid=${videoDetailCtr.aid}',
+                    );
                   }
-                },
-              ),
+                }
+              },
             ),
           ),
-          followButton(context),
-        ],
-        if (isHorizontal) ...[
-          const SizedBox(width: 10),
-          Expanded(
-            child: actionGrid(
-              context,
-              isLoading,
-              introController,
-              videoDetail.stat,
-            ),
-          ),
-        ],
+        ),
+        followButton(context),
       ],
     );
   }
 
-  Widget _buildStaff(
-    bool isPortrait,
-    int? ownerMid,
-    Staff item,
-  ) {
+  Widget _buildStaff(bool isPortrait, int? ownerMid, Staff item) {
     void onTap() => Get.toNamed(
       '/member?mid=${item.mid}&from_view_aid=${videoDetailCtr.aid}',
     );
@@ -817,8 +783,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                 src: item.face,
                 width: 35,
                 height: 35,
-                fadeInDuration: Duration.zero,
-                fadeOutDuration: Duration.zero,
+                fadeInDuration: .zero,
               ),
               if (item.official?.type case final type? when type != -1)
                 Positioned(

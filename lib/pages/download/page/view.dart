@@ -238,7 +238,7 @@ class _DownloadPagePageState extends State<DownloadPagePage>
           ),
           body: CustomScrollView(
             slivers: [
-              ViewSliverSafeArea(
+              ViewSliverSafeArea.all(
                 sliver: Obx(() {
                   if (_pages.isEmpty) {
                     return const HttpError();

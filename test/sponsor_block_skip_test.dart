@@ -95,7 +95,7 @@ class _TestBlockController extends GetxController with BlockMixin {
   }
 
   @override
-  Future<void> seekTo(Duration duration, {bool userInitiated = true}) async {
+  Future<void> onSeek(Duration duration, {bool userInitiated = true}) async {
     seeks.add(duration);
     await seekGate?.future;
   }

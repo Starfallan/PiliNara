@@ -104,8 +104,7 @@ Widget buildDmChart(
 
 Widget buildSeekPreviewWidget(
   PlPlayerController plPlayerController,
-  double maxWidth,
-  double maxHeight,
+  ValueGetter<Size> getSize,
   ValueGetter<bool> isMounted,
 ) {
   return Obx(
@@ -115,6 +114,9 @@ Widget buildSeekPreviewWidget(
       }
 
       try {
+        final size = getSize();
+        final maxWidth = size.width;
+        final maxHeight = size.height;
         final height = desktopSeekPreviewHeight(
           plPlayerController,
           maxHeight,

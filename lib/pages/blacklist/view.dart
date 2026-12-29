@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart';
 import 'package:PiliPlus/common/widgets/sliver_wrap.dart';
+import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
@@ -44,7 +45,6 @@ class _BlackListPageState extends State<BlackListPage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final _blackListController = Get.put(BlackListController());
-  late EdgeInsets padding;
 
   @override
   void initState() {
@@ -53,12 +53,6 @@ class _BlackListPageState extends State<BlackListPage>
       length: _BlockType.values.length,
       vsync: this,
     );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    padding = MediaQuery.viewPaddingOf(context);
   }
 
   @override
@@ -102,7 +96,7 @@ class _BlackListPageState extends State<BlackListPage>
         key: const PageStorageKey(_BlockType.online),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          ViewSliverSafeArea(
+          ViewSliverSafeArea.all(
             sliver: Obx(
               () => _buildBody(_blackListController.loadingState.value),
             ),
@@ -112,16 +106,26 @@ class _BlackListPageState extends State<BlackListPage>
     );
   }
 
-  void _onAddMid(String mid) {
-    if (mid.isEmpty) return;
-    int intMid;
-    try {
-      intMid = int.parse(mid);
-    } catch (e) {
-      SmartDialog.showToast(e.toString());
-      return;
+  void _onAddMid(String text) {
+    if (text.isEmpty) return;
+    // 按换行拆成 List<String>，同时兼容 \r\n 和 \n
+    final lines = text.split(RegExp(r'\r?\n'));
+
+    for (final line in lines) {
+      final value = line.trim();
+      if (value.isEmpty) continue; // 跳过空行和末尾换行
+
+      int intMid;
+      try {
+        intMid = int.parse(value);
+      } catch (e) {
+        SmartDialog.showToast(e.toString());
+        continue; // 这一行失败，继续处理下一行
+      }
+
+      _blackListController.blackMids.add(intMid);
     }
-    _blackListController.blackMids.add(intMid);
+
     SmartDialog.showToast('屏蔽成功');
     setState(() {});
   }
@@ -133,14 +137,14 @@ class _BlackListPageState extends State<BlackListPage>
       title: const Text('屏蔽用户'),
       content: TextField(
         autofocus: true,
-        textInputAction: .done,
-        keyboardType: .number,
+        minLines: 3,
+        maxLines: 8,
+        textInputAction: .newline,
+        keyboardType: .multiline,
         onChanged: (value) => text = value,
-        onSubmitted: (value) {
-          Get.back();
-          _onAddMid(value);
-        },
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[0-9\r\n]')),
+        ],
         decoration: const InputDecoration(
           labelText: 'UID',
           border: OutlineInputBorder(),
@@ -167,11 +171,9 @@ class _BlackListPageState extends State<BlackListPage>
 
   Widget get _local {
     return ScaffoldLayout(
-      fab: Padding(
-        padding: .only(
-          right: kFloatingActionButtonMargin + padding.right,
-          bottom: kFloatingActionButtonMargin + padding.bottom,
-        ),
+      fab: ViewSafeArea.fab(
+        minRight: kFloatingActionButtonMargin,
+        minBottom: kFloatingActionButtonMargin,
         child: Column(
           spacing: kFloatingActionButtonMargin,
           mainAxisSize: .min,
@@ -193,8 +195,8 @@ class _BlackListPageState extends State<BlackListPage>
         key: const PageStorageKey(_BlockType.local),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          ViewSliverSafeArea(
-            bottom: 180,
+          ViewSliverSafeArea.all(
+            minBottom: 180,
             sliver: SliverPadding(
               padding: const .fromLTRB(12, 12, 12, 0),
               sliver: SliverFixedWrap(

@@ -55,12 +55,14 @@ jobs:
           pushd "PiliNara_linux_${{ env.version }}_amd64"
           mkdir -p opt/PiliNara
           mkdir -p usr/share/applications
+          mkdir -p usr/share/metainfo
           mkdir -p usr/share/icons/hicolor/512x512/apps
 
           printf "复制文件...\n"
           cp -r ../build/linux/x64/release/bundle/* opt/PiliNara
           cp -r ../assets/linux/DEBIAN .
           cp ../assets/linux/com.example.pilinara.desktop usr/share/applications
+          cp ../assets/linux/com.example.pilinara.metainfo.xml usr/share/metainfo
           cp ../assets/images/logo/logo.png usr/share/icons/hicolor/512x512/apps/pilinara.png
 
           printf "修改控制文件...\n"
@@ -77,6 +79,7 @@ jobs:
           md5sum opt/PiliNara/pilinara >> DEBIAN/md5sums
           md5sum opt/PiliNara/lib/* >> DEBIAN/md5sums
           md5sum opt/PiliNara/data/icudtl.dat >> DEBIAN/md5sums
+          md5sum usr/share/metainfo/com.example.pilinara.metainfo.xml >> DEBIAN/md5sums
 
           printf "设置权限...\n"
           chmod 0644 DEBIAN/control
@@ -103,6 +106,7 @@ jobs:
           mkdir -p "$SRC_DIR/bundle" "$SRC_DIR/assets"
           cp -r build/linux/x64/release/bundle/* "$SRC_DIR/bundle/"
           cp assets/linux/com.example.pilinara.desktop "$SRC_DIR/assets/com.example.pilinara.desktop"
+          cp assets/linux/com.example.pilinara.metainfo.xml "$SRC_DIR/assets/com.example.pilinara.metainfo.xml"
           cp assets/images/logo/logo.png "$SRC_DIR/assets/pilinara.png"
           tar -zcvf "$RPM_BUILD_ROOT/SOURCES/pilinara-${{ env.version }}.tar.gz" -C "$PWD" "pilinara-${{ env.version }}"
 
@@ -138,6 +142,9 @@ jobs:
           mkdir -p %{buildroot}/usr/share/applications
           install -m 644 assets/com.example.pilinara.desktop %{buildroot}/usr/share/applications/com.example.pilinara.desktop
 
+          mkdir -p %{buildroot}/usr/share/metainfo
+          install -m 644 assets/com.example.piliplus.metainfo.xml %{buildroot}/usr/share/metainfo/com.example.piliplus.metainfo.xml
+
           mkdir -p %{buildroot}/usr/share/icons/hicolor/512x512/apps
           install -m 644 assets/pilinara.png %{buildroot}/usr/share/icons/hicolor/512x512/apps/pilinara.png
 
@@ -153,6 +160,7 @@ jobs:
           /opt/PiliNara
           /usr/bin/pilinara
           /usr/share/applications/com.example.pilinara.desktop
+          /usr/share/metainfo/com.example.pilinara.metainfo.xml
           /usr/share/icons/hicolor/512x512/apps/pilinara.png
 
           %changelog
@@ -182,6 +190,7 @@ jobs:
           mkdir -p "$APPDIR/usr/bin"
           mkdir -p "$APPDIR/usr/lib"
           mkdir -p "$APPDIR/usr/share/applications"
+          mkdir -p "$APPDIR/usr/share/metainfo"
           mkdir -p "$APPDIR/usr/share/icons/hicolor/512x512/apps"
 
           printf "复制应用文件...\n"
@@ -190,6 +199,8 @@ jobs:
           printf "复制桌面文件和图标...\n"
           cp assets/linux/com.example.pilinara.desktop "$APPDIR/com.example.pilinara.desktop"
           cp assets/linux/com.example.pilinara.desktop "$APPDIR/usr/share/applications/com.example.pilinara.desktop"
+          cp assets/linux/com.example.pilinara.metainfo.xml "$APPDIR/usr/share/metainfo/com.example.pilinara.metainfo.xml"
+          ln -s com.example.pilinara.metainfo.xml "$APPDIR/usr/share/metainfo/com.example.pilinara.appdata.xml"
           cp assets/images/logo/logo.png "$APPDIR/pilinara.png"
           cp assets/images/logo/logo.png "$APPDIR/usr/share/icons/hicolor/512x512/apps/pilinara.png"
 
