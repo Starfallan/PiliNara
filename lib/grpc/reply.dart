@@ -204,6 +204,7 @@ abstract final class ReplyGrpc {
     required Mode mode,
     required String? offset,
     Map<Int64, ReplyInfo>? removed,
+    bool filter = true,
   }) async {
     final res = await GrpcReq.request(
       GrpcUrl.detailList,
@@ -218,13 +219,15 @@ abstract final class ReplyGrpc {
       ),
       DetailListReply.fromBuffer,
     );
-    if (res case Success(:final response)) {
-      final upMid = response.subjectControl.upMid;
-      response.root.replies.removeWhere((item) {
-        final flag = needRemoveGrpc(item, upMid: upMid);
-        if (flag) removed?[item.id] = item;
-        return flag;
-      });
+    if (filter) {
+      if (res case Success(:final response)) {
+        final upMid = response.subjectControl.upMid;
+        response.root.replies.removeWhere((item) {
+          final flag = needRemoveGrpc(item, upMid: upMid);
+          if (flag) removed?[item.id] = item;
+          return flag;
+        });
+      }
     }
     return res;
   }
@@ -233,6 +236,7 @@ abstract final class ReplyGrpc {
     required int type,
     required int oid,
     required FeedPagination pagination,
+    bool filter = true,
   }) async {
     final res = await GrpcReq.request(
       GrpcUrl.foldList,
@@ -243,7 +247,10 @@ abstract final class ReplyGrpc {
       ),
       FoldListResp.fromBuffer,
     );
-    return res..dataOrNull?.replies.removeWhere(needRemoveGrpc);
+    if (filter) {
+      res.dataOrNull?.replies.removeWhere(needRemoveGrpc);
+    }
+    return res;
   }
 
   static Future<LoadingState<DialogListReply>> dialogList({
@@ -252,6 +259,7 @@ abstract final class ReplyGrpc {
     required int root,
     required int dialog,
     required String? offset,
+    bool filter = true,
   }) async {
     final res = await GrpcReq.request(
       GrpcUrl.dialogList,
@@ -264,11 +272,13 @@ abstract final class ReplyGrpc {
       ),
       DialogListReply.fromBuffer,
     );
-    if (res case Success(:final response)) {
-      final upMid = response.subjectControl.upMid;
-      response.replies.removeWhere((item) {
-        return needRemoveGrpc(item, upMid: upMid);
-      });
+    if (filter) {
+      if (res case Success(:final response)) {
+        final upMid = response.subjectControl.upMid;
+        response.replies.removeWhere((item) {
+          return needRemoveGrpc(item, upMid: upMid);
+        });
+      }
     }
     return res;
   }

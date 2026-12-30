@@ -10,6 +10,10 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 mixin BaseReplyFoldMixin<R> on ReplyController<R> {
   FoldCard? foldCard;
 
+  bool get filterFoldInGrpc => true;
+
+  void onFoldReplies(List<ReplyInfo> replies) {}
+
   void getFoldCard(List<MixedCard> mixedCards) {
     if (mixedCards.isNotEmpty) {
       foldCard = mixedCards.firstWhereOrNull((e) => e.type == .FOLD)?.fold;
@@ -24,11 +28,14 @@ mixin BaseReplyFoldMixin<R> on ReplyController<R> {
         oid: oid,
         type: replyType,
         pagination: foldCard!.foldPagination,
+        filter: filterFoldInGrpc,
       );
       if (isClosed) return;
       if (res case Success(:final response)) {
         foldCard = null;
-        count.value += response.replies.length;
+        final rawLen = response.replies.length;
+        onFoldReplies(response.replies);
+        count.value += rawLen;
         loadingState
           ..value.data!.addAll(response.replies)
           ..refresh();

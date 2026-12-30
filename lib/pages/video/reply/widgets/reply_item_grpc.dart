@@ -207,6 +207,7 @@ class ReplyItemGrpc extends StatelessWidget {
     this.collapsed = 0,
     this.toggleCollapse,
     this.onScrollLeft,
+    this.onRevealBlocked,
   });
   final ReplyInfo replyItem;
   final int replyLevel;
@@ -227,6 +228,7 @@ class ReplyItemGrpc extends StatelessWidget {
   final int collapsed;
   final VoidCallback? toggleCollapse;
   final VoidCallback? onScrollLeft;
+  final VoidCallback? onRevealBlocked;
 
   static final _voteRegExp = RegExp(r"^\{vote:\d+?\}$");
   static final _timeRegExp = RegExp(r'^(?:\d+[:：])?\d+[:：]\d+$');
@@ -267,7 +269,9 @@ class ReplyItemGrpc extends StatelessWidget {
         : null;
 
     if (reason != null) {
-      onTap = () {};
+      onTap = reason == .blocked && onRevealBlocked != null
+          ? onRevealBlocked
+          : () {};
 
       message = Text(
         reason!.desc,

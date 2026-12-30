@@ -167,10 +167,17 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: <Widget>[
                         Text(isDialogue ? '对话列表' : '评论详情'),
-                        IconButton(
-                          tooltip: '关闭',
-                          icon: const Icon(Icons.close, size: 20),
-                          onPressed: Get.back,
+                        Row(
+                          mainAxisSize: .min,
+                          children: [
+                            if (isDialogue)
+                              _buildBlockedToggleButton(theme.colorScheme),
+                            IconButton(
+                              tooltip: '关闭',
+                              icon: const Icon(Icons.close, size: 20),
+                              onPressed: Get.back,
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -245,6 +252,54 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     );
   }
 
+  Widget _buildBlockedToggleButton(ColorScheme colorScheme) {
+    return Obx(() {
+      final blocked = controller.blockedCount.value;
+      if (blocked == 0) {
+        return const SizedBox.shrink();
+      }
+      final showBlocked = controller.showBlocked.value;
+      final fgColor = showBlocked ? colorScheme.primary : colorScheme.outline;
+      return Tooltip(
+        message: showBlocked ? '恢复评论过滤' : '临时显示已屏蔽评论（$blocked条）',
+        child: Material(
+          color: showBlocked
+              ? colorScheme.primaryContainer.withValues(alpha: 0.55)
+              : Colors.transparent,
+          borderRadius: const .all(.circular(8)),
+          child: InkWell(
+            borderRadius: const .all(.circular(8)),
+            onTap: controller.toggleShowBlocked,
+            child: Padding(
+              padding: const .symmetric(horizontal: 6, vertical: 4),
+              child: Row(
+                mainAxisSize: .min,
+                spacing: 2,
+                children: [
+                  Icon(
+                    showBlocked
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                    color: fgColor,
+                  ),
+                  Text(
+                    '$blocked',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: showBlocked ? .w600 : .w500,
+                      color: fgColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
   Widget _sortWidget(ColorScheme colorScheme) {
     return SliverPinnedHeader(
       backgroundColor: colorScheme.surface,
@@ -264,51 +319,58 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                     : const SizedBox.shrink();
               },
             ),
-            IconButton(
-              visualDensity: .compact,
-              onPressed: () {
-                if (controller.replyTree.rawValue != null) {
-                  controller
-                    ..showReplyTree = !controller.showReplyTree
-                    ..replyTree.refresh();
-                  return;
-                }
-
-                if (controller.isEnd && controller.foldCard == null) {
-                  controller.buildTree();
-                } else if (controller.inFetchReply) {
-                  SmartDialog.showToast('正在拉取评论，请稍后');
-                } else {
-                  if (controller.foldCard != null) {
-                    controller.nextReplyRound();
-                    return;
-                  }
-                  final count = controller.count.rawValue;
-                  if (count != -1) {
-                    final total = (count / 20).ceil();
-                    final remain = total - (controller.page - 1);
-                    if (remain < 5) {
-                      controller.nextReplyRound();
+            Row(
+              mainAxisSize: .min,
+              children: [
+                IconButton(
+                  style: const ButtonStyle(tapTargetSize: .shrinkWrap),
+                  visualDensity: .compact,
+                  onPressed: () {
+                    if (controller.replyTree.rawValue != null) {
+                      controller
+                        ..showReplyTree = !controller.showReplyTree
+                        ..replyTree.refresh();
                       return;
                     }
-                  }
-                  showConfirmDialog(
-                    context: context,
-                    title: const Text('是否加载全部评论以显示线程化评论？'),
-                    content: const Text('这将消耗一定流量\n且可能导致IP或账号风控'),
-                    onConfirm: controller.nextReplyRound,
-                  );
-                }
-              },
-              icon: const Icon(Icons.view_comfortable_outlined, size: 22),
-              color: colorScheme.outline,
-              tooltip: '线程化展示',
+
+                    if (controller.isEnd && controller.foldCard == null) {
+                      controller.buildTree();
+                    } else if (controller.inFetchReply) {
+                      SmartDialog.showToast('正在拉取评论，请稍后');
+                    } else {
+                      if (controller.foldCard != null) {
+                        controller.nextReplyRound();
+                        return;
+                      }
+                      final count = controller.count.rawValue;
+                      if (count != -1) {
+                        final total = (count / 20).ceil();
+                        final remain = total - (controller.page - 1);
+                        if (remain < 5) {
+                          controller.nextReplyRound();
+                          return;
+                        }
+                      }
+                      showConfirmDialog(
+                        context: context,
+                        title: const Text('是否加载全部评论以显示线程化评论？'),
+                        content: const Text('这将消耗一定流量\n且可能导致IP或账号风控'),
+                        onConfirm: controller.nextReplyRound,
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.view_comfortable_outlined, size: 22),
+                  color: colorScheme.outline,
+                  tooltip: '线程化展示',
+                ),
+                _buildBlockedToggleButton(colorScheme),
+              ],
             ),
             Expanded(
               child: Obx(
                 () {
                   final progress = controller.progress.value;
-                  if (controller.replyTree.rawValue != null ||
+                  if (controller.replyTree.value != null ||
                       progress == 0.0 ||
                       progress == 1.0) {
                     return const SizedBox.shrink();
@@ -382,6 +444,9 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                     : () => controller.toggleCollapseTree(index),
                 onScrollLeft: node.depth > 0
                     ? () => controller.setIndexByTreeNode(index, node.parent)
+                    : null,
+                onRevealBlocked: node.reason == .blocked
+                    ? () => controller.revealBlockedTreeNode(index)
                     : null,
               );
               if (jumpIndex == index) {

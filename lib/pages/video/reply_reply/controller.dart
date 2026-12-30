@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
-    show ReplyInfo, DetailListReply;
+    show ReplyInfo, DetailListReply, DialogListReply;
 import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/reply/reply_sort_type.dart';
@@ -60,7 +60,31 @@ class VideoReplyReplyController extends ReplyController
   @override
   ReplySortType get prefSortType => Pref.reply2SortType;
 
+  final _allReplies = <ReplyInfo>[];
   late final removedReply = HashMap<Int64, ReplyInfo>();
+  final blockedCount = 0.obs;
+  final showBlocked = false.obs;
+
+  @override
+  bool get filterFoldInGrpc => false;
+
+  @override
+  void onFoldReplies(List<ReplyInfo> replies) {
+    _collectReplies(replies);
+  }
+
+  void _collectReplies(List<ReplyInfo> replies) {
+    _allReplies.addAll(replies);
+    for (final item in replies) {
+      if (ReplyGrpc.needRemoveGrpc(item, upMid: upMid)) {
+        removedReply[item.id] = item;
+      }
+    }
+    blockedCount.value = removedReply.length;
+    if (!showBlocked.rawValue && removedReply.isNotEmpty) {
+      replies.removeWhere((item) => removedReply.containsKey(item.id));
+    }
+  }
 
   @override
   void onInit() {
@@ -79,6 +103,11 @@ class VideoReplyReplyController extends ReplyController
 
     if (isRefresh) {
       handleSubjectControl(data.subjectControl);
+      _allReplies.clear();
+      removedReply.clear();
+      blockedCount.value = 0;
+      showReplyTree = false;
+      replyTree.value = null;
     }
 
     // reply2Reply // isDialogue.not
@@ -87,12 +116,15 @@ class VideoReplyReplyController extends ReplyController
       if (isRefresh && !hasRoot) {
         firstFloor.value ??= data.root;
       }
+      _collectReplies(data.root.replies);
       if (id != null) {
         setIndexById(Int64(id!), data.root.replies);
         id = null;
       }
 
       getFoldCard(data.mixedCards);
+    } else if (data is DialogListReply) {
+      _collectReplies(data.replies);
     }
 
     handlePagination(
@@ -160,6 +192,7 @@ class VideoReplyReplyController extends ReplyController
           root: rpid,
           dialog: dialog!,
           offset: nextOffset,
+          filter: false,
         )
       : ReplyGrpc.detailList(
           type: replyType,
@@ -168,7 +201,7 @@ class VideoReplyReplyController extends ReplyController
           rpid: id ?? 0,
           mode: mode,
           offset: nextOffset,
-          removed: removedReply,
+          filter: false,
         );
 
   @override
@@ -231,10 +264,28 @@ class VideoReplyReplyController extends ReplyController
     assert(index != -1 || replyItem.root == replyItem.id);
 
     if (await _sendReply(replyItem) case final replyInfo?) {
+      final allIdx = index == -1
+          ? -1
+          : _allReplies.reverseIdentityIndexOf(replyItem);
+      _allReplies.insert(allIdx + 1, replyInfo);
       loadingState
         ..value.dataOrNull?.insert(index + 1, replyInfo)
         ..refresh();
     }
+  }
+
+  @override
+  void onRemove(int index, ReplyInfo item, int? subIndex) {
+    if (subIndex == null) {
+      final allIdx = _allReplies.reverseIdentityIndexOf(item);
+      if (allIdx >= 0) {
+        _allReplies.removeAt(allIdx);
+      }
+      if (removedReply.remove(item.id) != null) {
+        blockedCount.value = removedReply.length;
+      }
+    }
+    super.onRemove(index, item, subIndex);
   }
 
   Timer? _replyTimer;
@@ -269,6 +320,7 @@ class VideoReplyReplyController extends ReplyController
     }
     if (!isClosed) {
       if (isEnd && foldCard == null) {
+        progress.value = 1;
         buildTree();
       } else {
         _createReplyTimer();
@@ -282,8 +334,7 @@ class VideoReplyReplyController extends ReplyController
     if (isEnd) {
       progress.value = 1;
     } else if (count.rawValue > 0) {
-      progress.value =
-          (loadingState.rawValue.dataOrNull?.length ?? 0) / count.rawValue;
+      progress.value = (_allReplies.length / count.rawValue).clamp(0.0, 1.0);
     }
   }
 
@@ -322,9 +373,40 @@ class VideoReplyReplyController extends ReplyController
   bool showReplyTree = false;
   final replyTree = Rxn<ReplyTree>();
 
+  void toggleShowBlocked() {
+    showBlocked.value = !showBlocked.rawValue;
+    if (loadingState.rawValue is! Success) return;
+
+    final visible = showBlocked.rawValue
+        ? List<ReplyInfo>.of(_allReplies)
+        : _allReplies
+              .where((item) => !removedReply.containsKey(item.id))
+              .toList();
+    loadingState.value = Success(visible);
+
+    if (showReplyTree) {
+      buildTree();
+    } else if (replyTree.rawValue != null) {
+      replyTree.value = null;
+    }
+  }
+
+  void revealBlockedTreeNode(int index) {
+    final tree = replyTree.rawValue;
+    if (tree == null || index < 0 || index >= tree.length) return;
+    final node = tree[index];
+    if (node.reason != ReasonType.blocked) return;
+    node.reason = null;
+    replyTree.refresh();
+  }
+
   void buildTree() {
-    final data = loadingState.rawValue.data!;
-    if (data.isEmpty) return;
+    final data = loadingState.rawValue.data;
+    if (data == null || data.isEmpty) {
+      showReplyTree = false;
+      replyTree.value = null;
+      return;
+    }
     final seen = HashSet<Int64>();
     data.retainWhere((i) => seen.add(i.id));
     showReplyTree = true;
@@ -332,7 +414,7 @@ class VideoReplyReplyController extends ReplyController
       data: data,
       seen: seen,
       rootId: firstFloor.rawValue?.id ?? data.first.root,
-      removed: removedReply,
+      removed: showBlocked.rawValue ? const {} : removedReply,
       foldDepth: Pref.foldDepth,
     );
   }
@@ -361,10 +443,13 @@ class VideoReplyReplyController extends ReplyController
         ..rawValue!.appendLeaf(replyInfo, index)
         ..refresh();
 
+      final allIdx = _allReplies.reverseIdentityIndexOf(replyItem);
+      _allReplies.insert(allIdx + 1, replyInfo);
+
       final data = loadingState.rawValue.dataOrNull;
       if (data != null) {
-        final index = data.reverseIdentityIndexOf(replyItem);
-        data.insert(index + 1, replyInfo);
+        final dataIdx = data.reverseIdentityIndexOf(replyItem);
+        data.insert(dataIdx + 1, replyInfo);
       }
     }
   }
@@ -374,10 +459,22 @@ class VideoReplyReplyController extends ReplyController
       ..rawValue!.remove(index)
       ..refresh();
 
+    final allIdx = _allReplies.reverseIdentityIndexOf(replyItem);
+    if (allIdx >= 0) {
+      _allReplies.removeAt(allIdx);
+    }
+    if (removedReply.remove(replyItem.id) != null) {
+      blockedCount.value = removedReply.length;
+    }
+
     final data = loadingState.rawValue.dataOrNull;
     if (data != null) {
-      final index = data.reverseIdentityIndexOf(replyItem);
-      onRemove(index, replyItem, null);
+      final dataIdx = data.reverseIdentityIndexOf(replyItem);
+      if (dataIdx >= 0) {
+        super.onRemove(dataIdx, replyItem, null);
+        return;
+      }
     }
+    count.value -= 1;
   }
 }
