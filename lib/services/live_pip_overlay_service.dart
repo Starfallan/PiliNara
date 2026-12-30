@@ -629,9 +629,18 @@ class _LivePipWidgetState extends State<LivePipWidget>
               .clamp(0.0, max(0.0, screenSize.height - dispHeight))
               .toDouble();
 
+      // 缓存视频纹理子树，避免过渡动画 60/120fps 逐帧重建 PipMiniVideoContent
+      final videoChild = AbsorbPointer(
+        child: PipMiniVideoContent(
+          plPlayerController: widget.plPlayerController,
+          transition: LivePipOverlayService.transition,
+        ),
+      );
+
       return AnimatedBuilder(
         animation: Listenable.merge([_phaseCtr, _closeCtr, _transition]),
-        builder: (context, _) {
+        child: videoChild,
+        builder: (context, cachedVideo) {
           final phase = _transition.phase;
           // 显示位置按当前屏幕钳回界内；不回写 _left/_top，窗口恢复时自动归位
           final dispLeft = _left!
@@ -646,17 +655,19 @@ class _LivePipWidgetState extends State<LivePipWidget>
             dispWidth,
             dispHeight,
           );
-          final progress = PipTransitionCoordinator.animCurve.transform(
-            _phaseCtr.value,
-          );
+          final progress = _transition.transformProgress(_phaseCtr.value);
           final rect = _transition.resolveRect(
             miniRect: miniRect,
             progress: progress,
           );
           final radius = _transition.resolveRadius(base: 8, progress: progress);
+          final shadowFactor = _transition.resolveShadowFactor(
+            progress: progress,
+          );
           final bool inTransition =
               phase == PipPhase.entering || phase == PipPhase.restoring;
           final bool interactive = phase == PipPhase.active && !_isClosing;
+          final bool controlsVisible = interactive && _showControls;
 
           // 控件触控目标随窗口短边自适应
           final double shortSide = min(dispWidth, dispHeight);
@@ -680,7 +691,7 @@ class _LivePipWidgetState extends State<LivePipWidget>
 
           return AnimatedPositioned(
             duration: layoutAnimDuration,
-            curve: Curves.easeOutCubic,
+            curve: PipTransitionCoordinator.resizeCurve,
             left: rect.left,
             top: rect.top,
             child: IgnorePointer(
@@ -729,21 +740,28 @@ class _LivePipWidgetState extends State<LivePipWidget>
                           // 过渡中矩形逐帧由协调器插值给出;捏合/滚轮与窗口尺寸
                           // 变化帧时长归零,仅双击档位切换保留 250ms 尺寸过渡
                           duration: layoutAnimDuration,
-                          curve: Curves.easeOutCubic,
+                          curve: PipTransitionCoordinator.resizeCurve,
                           width: rect.width,
                           height: rect.height,
                           decoration: BoxDecoration(
                             color: Colors.black,
                             borderRadius: BorderRadius.circular(radius),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.6),
-                                blurRadius: 12,
-                                spreadRadius: 2,
-                              ),
-                            ],
+                            boxShadow: shadowFactor > 0.001
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.6 * shadowFactor,
+                                      ),
+                                      blurRadius: 12 * shadowFactor,
+                                      spreadRadius: 2 * shadowFactor,
+                                    ),
+                                  ]
+                                : null,
                           ),
                           child: ClipRRect(
+                            clipBehavior: radius > 0.01
+                                ? Clip.antiAlias
+                                : Clip.none,
                             borderRadius: BorderRadius.circular(radius),
                             child: Stack(
                               children: [
@@ -814,125 +832,135 @@ class _LivePipWidgetState extends State<LivePipWidget>
                                         _startHideTimer();
                                       }
                                     },
-                                    child: AbsorbPointer(
-                                      child: PipMiniVideoContent(
-                                        plPlayerController:
-                                            widget.plPlayerController,
-                                        transition:
-                                            LivePipOverlayService.transition,
+                                    child: cachedVideo,
+                                  ),
+                                ),
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    ignoring: !controlsVisible,
+                                    child: AnimatedOpacity(
+                                      opacity: controlsVisible ? 1.0 : 0.0,
+                                      duration: const Duration(
+                                        milliseconds: 140,
+                                      ),
+                                      curve: Curves.easeOut,
+                                      child: Stack(
+                                        children: [
+                                          const Positioned.fill(
+                                            child: IgnorePointer(
+                                              child: ColoredBox(
+                                                color: Color(0x66000000),
+                                              ),
+                                            ),
+                                          ),
+                                          // 左上角关闭：先播缩小淡出再 stopLivePip。
+                                          // 次要按钮触控目标仅比图标大一圈,
+                                          // 同系统 PiP 顶部按钮,降低误触
+                                          Positioned(
+                                            top: 2,
+                                            left: 4,
+                                            child: PipControlButton(
+                                              targetSize: topControl,
+                                              onTap: _beginClose,
+                                              icon: const Icon(
+                                                Icons.close,
+                                                color: Colors.white,
+                                                size: 21,
+                                              ),
+                                            ),
+                                          ),
+                                          // 右上角放大/还原：归位动画启动，窗口保持显示飞向页面。
+                                          // 次要按钮,触控目标仅比图标大一圈
+                                          Positioned(
+                                            top: 2,
+                                            right: 4,
+                                            child: PipControlButton(
+                                              targetSize: topControl,
+                                              onTap: () {
+                                                _hideTimer?.cancel();
+                                                widget.onReturn();
+                                              },
+                                              icon: const Icon(
+                                                Icons.open_in_full,
+                                                color: Colors.white,
+                                                size: 18,
+                                              ),
+                                            ),
+                                          ),
+                                          // 底部控制栏:播放/暂停居中(小窗主键居中的
+                                          // 通用心智,与视频小窗键位对齐);左/右等宽
+                                          // 单元格使主键精确居中。主操作按钮触控目标
+                                          // 自适应(正常档 48,窄窗见 bottomControl)
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 4,
+                                            child: Row(
+                                              children: [
+                                                // 左槽占位,与右侧等宽
+                                                const Expanded(
+                                                  child: SizedBox.shrink(),
+                                                ),
+                                                // 播放/暂停
+                                                Expanded(
+                                                  child: Center(
+                                                    child: Obx(() {
+                                                      final isPlaying =
+                                                          widget.plPlayerController
+                                                                  .playerStatus ==
+                                                              PlayerStatus
+                                                                  .playing;
+                                                      return PipControlButton(
+                                                        targetSize:
+                                                            bottomControl,
+                                                        onTap: () {
+                                                          _resetHideTimer();
+                                                          if (isPlaying) {
+                                                            widget
+                                                                .plPlayerController
+                                                                .pause();
+                                                          } else {
+                                                            widget
+                                                                .plPlayerController
+                                                                .play();
+                                                          }
+                                                        },
+                                                        icon: Icon(
+                                                          isPlaying
+                                                              ? Icons.pause
+                                                              : Icons
+                                                                    .play_arrow,
+                                                          color: Colors.white,
+                                                          size: 30,
+                                                        ),
+                                                      );
+                                                    }),
+                                                  ),
+                                                ),
+                                                // 刷新:直播卡死自救;低频操作降为
+                                                // 70% 白(medium-emphasis),平衡主键
+                                                // 居中后偏右的视觉重量
+                                                Expanded(
+                                                  child: Center(
+                                                    child: PipControlButton(
+                                                      targetSize: bottomControl,
+                                                      onTap: _onRefresh,
+                                                      icon: const Icon(
+                                                        Icons.refresh,
+                                                        color: Colors.white70,
+                                                        size: 22,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
                                 ),
-                                if (interactive && _showControls) ...[
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: Container(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.4,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  // 左上角关闭：先播缩小淡出再 stopLivePip。
-                                  // 次要按钮触控目标仅比图标大一圈,
-                                  // 同系统 PiP 顶部按钮,降低误触
-                                  Positioned(
-                                    top: 2,
-                                    left: 4,
-                                    child: PipControlButton(
-                                      targetSize: topControl,
-                                      onTap: _beginClose,
-                                      icon: const Icon(
-                                        Icons.close,
-                                        color: Colors.white,
-                                        size: 21,
-                                      ),
-                                    ),
-                                  ),
-                                  // 右上角放大/还原：归位动画启动，窗口保持显示飞向页面。
-                                  // 次要按钮,触控目标仅比图标大一圈
-                                  Positioned(
-                                    top: 2,
-                                    right: 4,
-                                    child: PipControlButton(
-                                      targetSize: topControl,
-                                      onTap: () {
-                                        _hideTimer?.cancel();
-                                        widget.onReturn();
-                                      },
-                                      icon: const Icon(
-                                        Icons.open_in_full,
-                                        color: Colors.white,
-                                        size: 18,
-                                      ),
-                                    ),
-                                  ),
-                                  // 底部控制栏:播放/暂停居中(小窗主键居中的
-                                  // 通用心智,与视频小窗键位对齐);左/右等宽
-                                  // 单元格使主键精确居中。主操作按钮触控目标
-                                  // 自适应(正常档 48,窄窗见 bottomControl)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 4,
-                                    child: Row(
-                                      children: [
-                                        // 左槽占位,与右侧等宽
-                                        const Expanded(
-                                          child: SizedBox.shrink(),
-                                        ),
-                                        // 播放/暂停
-                                        Expanded(
-                                          child: Center(
-                                            child: Obx(() {
-                                              final isPlaying =
-                                                  widget.plPlayerController
-                                                          .playerStatus ==
-                                                      PlayerStatus.playing;
-                                              return PipControlButton(
-                                                targetSize: bottomControl,
-                                                onTap: () {
-                                                  _resetHideTimer();
-                                                  if (isPlaying) {
-                                                    widget.plPlayerController
-                                                        .pause();
-                                                  } else {
-                                                    widget.plPlayerController
-                                                        .play();
-                                                  }
-                                                },
-                                                icon: Icon(
-                                                  isPlaying
-                                                      ? Icons.pause
-                                                      : Icons.play_arrow,
-                                                  color: Colors.white,
-                                                  size: 30,
-                                                ),
-                                              );
-                                            }),
-                                          ),
-                                        ),
-                                        // 刷新:直播卡死自救;低频操作降为
-                                        // 70% 白(medium-emphasis),平衡主键
-                                        // 居中后偏右的视觉重量
-                                        Expanded(
-                                          child: Center(
-                                            child: PipControlButton(
-                                              targetSize: bottomControl,
-                                              onTap: _onRefresh,
-                                              icon: const Icon(
-                                                Icons.refresh,
-                                                color: Colors.white70,
-                                                size: 22,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
                           ),

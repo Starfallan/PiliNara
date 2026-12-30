@@ -3071,7 +3071,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           'Tap to return from PiP, args contains: bvid=${args['bvid']}, cid=${args['cid']}, heroTag=${args['heroTag']}, title=${args['title']}, segmentList.length: ${videoDetailController.segmentList.length}',
         );
 
-        Get.toNamed('/videoV', arguments: args);
+        // 归位期间用纯淡入与小窗放大同频，避免全局横滑转场与小窗斜向轨迹割裂；
+        // 走 PipRestorePageRoute（GetPageRoute 子类）保持 Get.routing / routeObserver 一致
+        Get.key.currentState?.push(
+          PipRestorePageRoute(
+            page: () => const VideoDetailPageV(),
+            routeName: '/videoV',
+            arguments: args,
+          ),
+        );
       },
     );
 

@@ -127,8 +127,10 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   late EdgeInsets padding;
 
   // 归位动画进行中：页面播放器以透明占位先行布局（供量取目标矩形），
-  // 恢复握手完成后亮出，期间小窗是唯一可见端
-  bool _pipRestoreInFlight = false;
+  // 恢复握手完成后亮出，期间小窗是唯一可见端。
+  // 用 ValueNotifier 局部驱动，确保握手完成与 Overlay 移除在同一帧生效，
+  // 消除 _performUpdate 延帧带来的 1 帧黑屏闪烁与 Texture reparent
+  final _pipRestoreInFlight = ValueNotifier<bool>(false);
   int _pipRestoreRectAttempts = 0;
 
   bool _liveRoomUpdateScheduled = false;
@@ -151,12 +153,10 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   void _setPipRestoreInFlight(bool value) {
-    if (_pipRestoreInFlight == value) {
+    if (!mounted) {
       return;
     }
-
-    _pipRestoreInFlight = value;
-    _performUpdate();
+    _pipRestoreInFlight.value = value;
   }
 
   // 页面根参照系：归位目标矩形以此量取，规避路由转场期间的整页偏移
@@ -195,7 +195,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   void _attachLivePipRestore() {
-    if (!mounted || !_pipRestoreInFlight) return;
+    if (!mounted || !_pipRestoreInFlight.value) return;
     final targetRect = _livePlayerRect(relativeToPage: true);
     if (targetRect == null && _pipRestoreRectAttempts++ < 10) {
       WidgetsBinding.instance.addPostFrameCallback(
@@ -242,7 +242,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
           LivePipOverlayService.transition.phase == PipPhase.restoring) {
         // 点击展开（归位动画中）：小窗仍在飞向本页，非销毁式关闭推迟到
         // 握手完成由协调器触发 _finalizeRestore 执行；本页播放器先透明占位
-        _pipRestoreInFlight = true;
+        _pipRestoreInFlight.value = true;
         _scheduleLivePipRestoreAttach();
       } else if (isReturningFromPip) {
         LivePipOverlayService.stopLivePip(callOnClose: false, immediate: true);
@@ -420,7 +420,16 @@ class _LiveRoomPageState extends State<LiveRoomPage>
 
   @override
   void dispose() {
-    if (!_transferredPlayerRefToPip &&
+    final bool wasRestoreInFlight = _pipRestoreInFlight.value;
+    if (wasRestoreInFlight) {
+      _pipRestoreInFlight.value = false;
+      if (LivePipOverlayService.isInPipMode &&
+          LivePipOverlayService.currentRoomId == liveController.roomId) {
+        LivePipOverlayService.stopLivePip(callOnClose: false, immediate: true);
+      }
+    }
+    if (!wasRestoreInFlight &&
+        !_transferredPlayerRefToPip &&
         _isEnteringPipMode &&
         !plPlayerController.isCloseAll &&
         LivePipOverlayService.transition.phase != PipPhase.restoring &&
@@ -458,6 +467,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     if (!isInLivePip && !_isEnteringPipMode) {
       Get.delete<LiveRoomController>(tag: heroTag, force: true);
     }
+    _pipRestoreInFlight.dispose();
     _toolbarAnimCtr?.dispose();
     _toolbarAnimCtr = null;
     super.dispose();
@@ -608,10 +618,18 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       ),
     );
     // 归位动画中：透明占位参与布局（供量取目标矩形）但不可见不可点，
-    // 小窗是唯一可见端，恢复握手完成后亮出
-    return _pipRestoreInFlight
-        ? IgnorePointer(child: Opacity(opacity: 0, child: result))
-        : result;
+    // 小窗是唯一可见端，恢复握手完成后同帧亮出，固定包裹避免 reparent Texture
+    return ValueListenableBuilder<bool>(
+      valueListenable: _pipRestoreInFlight,
+      child: result,
+      builder: (_, restoring, child) => IgnorePointer(
+        ignoring: restoring,
+        child: Opacity(
+          opacity: restoring ? 0 : 1,
+          child: child,
+        ),
+      ),
+    );
   }
 
   Widget _unstartedPanel() {
@@ -676,9 +694,22 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       return;
     }
     if (didPop) {
+      final bool wasRestoreInFlight = _pipRestoreInFlight.value;
+      if (wasRestoreInFlight) {
+        _pipRestoreInFlight.value = false;
+        if (LivePipOverlayService.isInPipMode &&
+            LivePipOverlayService.currentRoomId == liveController.roomId) {
+          LivePipOverlayService.stopLivePip(
+            callOnClose: false,
+            immediate: true,
+          );
+        }
+      }
       final manual = _manualPipRequested;
       _manualPipRequested = false;
-      _startLivePipIfNeeded(fromPop: true, manual: manual);
+      if (!wasRestoreInFlight) {
+        _startLivePipIfNeeded(fromPop: true, manual: manual);
+      }
     } else {
       // pop 被拦下，手动小窗的一次性豁免不能留给下一次普通返回
       _manualPipRequested = false;
@@ -791,12 +822,17 @@ class _LiveRoomPageState extends State<LiveRoomPage>
           _handleLivePipCloseCleanup();
         },
         onReturn: () {
-          Get.toNamed(
-            '/liveRoom',
-            arguments: {
-              'roomId': liveController.roomId,
-              'fromPip': true,
-            },
+          // 归位期间用纯淡入与小窗放大同频，避免全局横滑转场与小窗斜向轨迹割裂；
+          // 走 PipRestorePageRoute（GetPageRoute 子类）保持 Get.routing / routeObserver 一致
+          Get.key.currentState?.push(
+            PipRestorePageRoute(
+              page: () => const LiveRoomPage(),
+              routeName: '/liveRoom',
+              arguments: {
+                'roomId': liveController.roomId,
+                'fromPip': true,
+              },
+            ),
           );
         },
       );
@@ -918,7 +954,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     }
 
     if (!LivePipOverlayService.isInPipMode) {
-      if (_pipRestoreInFlight) {
+      if (_pipRestoreInFlight.value) {
         _setPipRestoreInFlight(false);
       }
       return false;
@@ -934,7 +970,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       if (LivePipOverlayService.consumeFromPop()) {
         PlPlayerController.updatePlayCount();
       }
-      if (!_pipRestoreInFlight ||
+      if (!_pipRestoreInFlight.value ||
           LivePipOverlayService.transition.phase != PipPhase.restoring) {
         if (LivePipOverlayService.transition.beginRestore()) {
           _setPipRestoreInFlight(true);
@@ -944,7 +980,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
             callOnClose: false,
             immediate: true,
           );
-          if (_pipRestoreInFlight) {
+          if (_pipRestoreInFlight.value) {
             _setPipRestoreInFlight(false);
           }
         }
@@ -958,7 +994,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       callOnClose: !identical(savedController, liveController),
       immediate: true,
     );
-    if (_pipRestoreInFlight) {
+    if (_pipRestoreInFlight.value) {
       _setPipRestoreInFlight(false);
     }
     return false;

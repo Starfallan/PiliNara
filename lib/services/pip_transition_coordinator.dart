@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' show min;
 
-import 'package:flutter/animation.dart' show Curve, Curves;
+import 'package:flutter/animation.dart' show Cubic, Curve, Curves;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show Offset, Rect, Size;
 import 'package:flutter/scheduler.dart';
@@ -99,7 +99,14 @@ class PipTransitionCoordinator extends ChangeNotifier {
   /// X 关闭的缩小淡出时长
   static const Duration closeFadeDuration = Duration(milliseconds: 180);
 
-  static const Curve animCurve = Curves.easeOutCubic;
+  /// 收起曲线（MD3 Emphasized）：极短柔和起步 + 舒展落位，比 easeOutCubic 更有停稳感
+  static const Curve enterCurve = Curves.easeInOutCubicEmphasized;
+
+  /// 展开曲线（MD3 Emphasized Decelerate）：点击瞬间零迟滞启动，收尾比 easeOutCubic 更柔和
+  static const Curve restoreCurve = Cubic(0.05, 0.7, 0.1, 1.0);
+
+  /// 双击缩放档位切换曲线
+  static const Curve resizeCurve = Curves.easeInOutCubicEmphasized;
 
   /// 归位后页面迟迟未上报(路由被拦截/页面构建异常)的兜底时限
   static const Duration _restoreAttachTimeout = Duration(seconds: 2);
@@ -113,6 +120,13 @@ class PipTransitionCoordinator extends ChangeNotifier {
 
   /// 恢复页面上报的真实目标矩形(相对页面根 ≈ 页面落定后的全局坐标)
   Rect? _restoreTargetRect;
+
+  // 飞行中途目标矩形被校正时的连续重映射锚点：以校正当下已渲染的矩形为新起点，
+  // 对剩余进度线性插值，避免旋转/改窗后出现半空瞬移
+  Rect? _lastRenderedRect;
+  double _lastRestoreProgress = 0.0;
+  Rect? _retargetFromRect;
+  double _retargetStartProgress = 0.0;
 
   VoidCallback? _onRestorePageReady;
   bool _restoreAnimationDone = false;
@@ -193,6 +207,12 @@ class PipTransitionCoordinator extends ChangeNotifier {
     _restoreTimer?.cancel();
     _restoreTimer = null;
     if (targetRect != null && targetRect != _restoreTargetRect) {
+      if (_lastRenderedRect != null &&
+          _lastRestoreProgress > 0.0 &&
+          _lastRestoreProgress < 1.0) {
+        _retargetFromRect = _lastRenderedRect;
+        _retargetStartProgress = _lastRestoreProgress;
+      }
       _restoreTargetRect = targetRect;
       _notify();
     }
@@ -257,23 +277,47 @@ class PipTransitionCoordinator extends ChangeNotifier {
     _onRestorePageReady = null;
     _restoreAnimationDone = false;
     _restoreTargetRect = null;
+    _lastRenderedRect = null;
+    _lastRestoreProgress = 0.0;
+    _retargetFromRect = null;
+    _retargetStartProgress = 0.0;
+  }
+
+  /// 按当前相位把线性动画进度 [rawProgress] 映射为缓动进度
+  double transformProgress(double rawProgress) {
+    final clamped = rawProgress.clamp(0.0, 1.0);
+    return switch (_phase) {
+      PipPhase.entering => enterCurve.transform(clamped),
+      PipPhase.restoring => restoreCurve.transform(clamped),
+      _ => clamped,
+    };
   }
 
   /// 依据相位与动画进度解析窗口当前矩形;miniRect 为活跃态的窗口矩形
   Rect resolveRect({required Rect miniRect, required double progress}) {
-    return switch (_phase) {
-      PipPhase.entering => Rect.lerp(
-        _sourceRect ?? miniRect,
-        miniRect,
-        progress,
-      )!,
-      PipPhase.restoring => Rect.lerp(
-        miniRect,
-        _restoreTargetRect ?? miniRect,
-        progress,
-      )!,
-      _ => miniRect,
-    };
+    switch (_phase) {
+      case PipPhase.entering:
+        return Rect.lerp(_sourceRect ?? miniRect, miniRect, progress)!;
+      case PipPhase.restoring:
+        final Rect from;
+        final double t;
+        if (_retargetFromRect != null && _retargetStartProgress < 1.0) {
+          from = _retargetFromRect!;
+          t = ((progress - _retargetStartProgress) /
+                  (1.0 - _retargetStartProgress))
+              .clamp(0.0, 1.0);
+        } else {
+          from = miniRect;
+          t = progress.clamp(0.0, 1.0);
+        }
+        final result = Rect.lerp(from, _restoreTargetRect ?? miniRect, t)!;
+        _lastRenderedRect = result;
+        _lastRestoreProgress = progress;
+        return result;
+      case PipPhase.active:
+      case PipPhase.hidden:
+        return miniRect;
+    }
   }
 
   /// 过渡期间圆角同步变化:收起 0→base,归位 base→0
@@ -282,6 +326,16 @@ class PipTransitionCoordinator extends ChangeNotifier {
       PipPhase.entering => base * progress,
       PipPhase.restoring => base * (1 - progress),
       _ => base,
+    };
+  }
+
+  /// 过渡期间阴影强度同步变化:收起 0→1,归位 1→0,避免贴合页面瞬间阴影硬闪消失
+  double resolveShadowFactor({required double progress}) {
+    return switch (_phase) {
+      PipPhase.entering => progress.clamp(0.0, 1.0),
+      PipPhase.restoring => (1.0 - progress).clamp(0.0, 1.0),
+      PipPhase.active => 1.0,
+      PipPhase.hidden => 0.0,
     };
   }
 }
