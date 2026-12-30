@@ -137,12 +137,30 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   dynamic _savedIntroControllerFromPip;
   VideoReplyController? _savedReplyControllerFromPip;
 
-  // 归位动画进行中：页面播放器以透明占位先行布局（供量取目标矩形），
-  // 恢复握手完成后亮出，期间小窗是唯一可见端。
-  // 用 ValueNotifier 在 plPlayer() 内局部驱动，避免被 VideoLayoutBuilder 的
+  // 归位动画进行中 / 收起动画已接管：页面播放器以透明占位参与布局（供量取矩形）
+  // 但不可见不可点，保证期间小窗是唯一可见端，既无归位黑屏也无收起同屏双视频重影。
+  // 用单个 ValueNotifier 在 plPlayer() 内局部驱动，避免被 VideoLayoutBuilder 的
   // _isSameLayout 缓存截断，且避免切换时 reparent player（含 Texture 子树）
-  final _pipRestoreInFlight = ValueNotifier<bool>(false);
+  bool _pipRestoreInFlight = false;
+  bool _pipShrinkPlayerHidden = false;
+  final _pagePlayerHidden = ValueNotifier<bool>(false);
   int _pipRestoreRectAttempts = 0;
+
+  void _syncPagePlayerHidden() {
+    _pagePlayerHidden.value = _pipRestoreInFlight || _pipShrinkPlayerHidden;
+  }
+
+  void _setPipRestoreInFlight(bool value) {
+    if (_pipRestoreInFlight == value) return;
+    _pipRestoreInFlight = value;
+    _syncPagePlayerHidden();
+  }
+
+  void _setPipShrinkPlayerHidden(bool value) {
+    if (_pipShrinkPlayerHidden == value) return;
+    _pipShrinkPlayerHidden = value;
+    _syncPagePlayerHidden();
+  }
 
   // 页面级显式重建版本号：didPopNext 收回 pageOwner / 恢复显示时递增，
   // 穿透 VideoLayoutBuilder 的 _isSameLayout 缓存，确保重新挂载 GlobalKey 与播放器
@@ -224,6 +242,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   void _resetEnteringPipFlags() {
     _isEnteringPipMode = false;
     _transferredPlayerRefToPip = false;
+    if (mounted) {
+      _setPipShrinkPlayerHidden(false);
+    }
     videoDetailController.isEnteringPip = false;
     if (videoDetailController.showReply) {
       _videoReplyController.isEnteringPip = false;
@@ -305,7 +326,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void _attachPipRestore() {
-    if (!mounted || !_pipRestoreInFlight.value) return;
+    if (!mounted || !_pipRestoreInFlight) return;
     final targetRect = _playerRect(relativeToPage: true);
     if (targetRect == null && _pipRestoreRectAttempts++ < 10) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _attachPipRestore());
@@ -318,7 +339,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         if (!mounted) {
           return;
         }
-        _pipRestoreInFlight.value = false;
+        _setPipRestoreInFlight(false);
         // 恢复后控制栏保持收起（一点即出），底部进度/高能条立即可见；
         // 置 true 会让高能条被 offstage 到自动隐藏计时结束
         if (isShowing) {
@@ -418,7 +439,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         if (PipOverlayService.transition.phase == PipPhase.restoring &&
             targetContextKey != null &&
             targetContextKey == PipOverlayService.savedVideoContextKey) {
-          _pipRestoreInFlight.value = true;
+          _setPipRestoreInFlight(true);
           _schedulePipRestoreAttach();
         } else {
           PipOverlayService.stopPip(
@@ -912,9 +933,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (wasPageOwner) {
       videoDetailController.pageOwner = null;
     }
-    final bool wasRestoreInFlight = _pipRestoreInFlight.value;
+    final bool wasRestoreInFlight = _pipRestoreInFlight;
     if (wasRestoreInFlight) {
-      _pipRestoreInFlight.value = false;
+      _setPipRestoreInFlight(false);
       if (PipOverlayService.isCurrentOwner(videoDetailController)) {
         // 展开动画尚未握手完成本页即卸载（如入场早期快速返回），
         // 同步中止归位小窗，避免 overlay 残留或后续误判本页仍受小窗保活
@@ -1005,7 +1026,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
     removeObserverMobile(this);
 
-    _pipRestoreInFlight.dispose();
+    _pagePlayerHidden.dispose();
     playerFocusNode.dispose();
     tabContentFocusNode.dispose();
     super.dispose();
@@ -1126,10 +1147,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         // 返回展开：小窗飞回页内播放器位置，非销毁式 stopPip 推迟到握手完成；
         // 无法归位（无小窗会话）则维持旧的瞬时关闭
         if (PipOverlayService.transition.beginRestore()) {
-          _pipRestoreInFlight.value = true;
+          _setPipRestoreInFlight(true);
+          _setPipShrinkPlayerHidden(false);
           _schedulePipRestoreAttach();
         } else {
-          _pipRestoreInFlight.value = false;
+          _setPipRestoreInFlight(false);
+          _setPipShrinkPlayerHidden(false);
           PipOverlayService.stopPip(
             callOnClose: false,
             immediate: true,
@@ -1147,7 +1170,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           'Returning to video page but PiP has different controller, closing PiP',
         );
         PipOverlayService.stopPip(callOnClose: true, immediate: true);
-        _pipRestoreInFlight.value = false;
+        _setPipRestoreInFlight(false);
         // 当前页面之前可能曾尝试进入小窗（didPushNext 设置了 _isEnteringPipMode = true），
         // 但被其他视频抢占。需要重置该标志，否则 dispose 会跳过播放器清理，
         // 且 PopScope 不在 widget tree 中导致后续返回无法触发新的小窗
@@ -1156,7 +1179,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         _pipRetryPending = true;
       }
     } else {
-      _pipRestoreInFlight.value = false;
+      _setPipRestoreInFlight(false);
+      _setPipShrinkPlayerHidden(false);
       if (_isEnteringPipMode || videoDetailController.isEnteringPip) {
         _resetEnteringPipFlags();
       }
@@ -1713,17 +1737,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               ),
       ),
     );
-    // 归位动画中：透明占位参与布局（供量取目标矩形）但不可见不可点，
-    // 小窗是唯一可见端，恢复握手完成后亮出；固定包在外层避免切换时
-    // reparent player（含 videoPlayerKey / Texture 子树），opacity == 1 时
-    // RenderOpacity 不产生离屏合成开销
+    // 归位动画中或收起已交接小窗时：透明占位参与布局（供量取矩形）但不可见不可点，
+    // 小窗是唯一可见端；固定包在外层避免切换时 reparent player（含 videoPlayerKey / Texture 子树），
+    // opacity == 1 时 RenderOpacity 不产生离屏合成开销
     return ValueListenableBuilder<bool>(
-      valueListenable: _pipRestoreInFlight,
+      valueListenable: _pagePlayerHidden,
       child: player,
-      builder: (_, restoring, child) => IgnorePointer(
-        ignoring: restoring,
+      builder: (_, hidden, child) => IgnorePointer(
+        ignoring: hidden,
         child: Opacity(
-          opacity: restoring ? 0 : 1,
+          opacity: hidden ? 0 : 1,
           child: child,
         ),
       ),
@@ -2801,11 +2824,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       plPlayerController?.disableAutoEnterPip();
     }
     if (didPop) {
-      final bool wasRestoreInFlight = _pipRestoreInFlight.value;
+      final bool wasRestoreInFlight = _pipRestoreInFlight;
       if (wasRestoreInFlight) {
         // 归位动画中途（返回展开或点击展开）立即再次返回：同步中止归位小窗并复位
         // 进入小窗标志，确保下方的 pauseOnPop 立即生效、不会残留旧小窗或误跳过清理。
-        _pipRestoreInFlight.value = false;
+        _setPipRestoreInFlight(false);
         if (PipOverlayService.isCurrentOwner(videoDetailController)) {
           PipOverlayService.stopPip(
             callOnClose: false,
@@ -3046,6 +3069,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ),
       onClose: () {
         _isEnteringPipMode = false;
+        if (mounted) {
+          _setPipShrinkPlayerHidden(false);
+        }
         _logSponsorBlock('PiP closed by user');
         _handleInAppPipCloseCleanup();
       },
@@ -3071,20 +3097,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           'Tap to return from PiP, args contains: bvid=${args['bvid']}, cid=${args['cid']}, heroTag=${args['heroTag']}, title=${args['title']}, segmentList.length: ${videoDetailController.segmentList.length}',
         );
 
-        // 归位期间用纯淡入与小窗放大同频，避免全局横滑转场与小窗斜向轨迹割裂；
-        // 走 PipRestorePageRoute（GetPageRoute 子类）保持 Get.routing / routeObserver 一致
-        Get.key.currentState?.push(
-          PipRestorePageRoute(
-            page: () => const VideoDetailPageV(),
-            routeName: '/videoV',
-            arguments: args,
-          ),
-        );
+        Get.toNamed('/videoV', arguments: args);
       },
     );
 
-    if (fromPop && PipOverlayService.isCurrentOwner(videoDetailController)) {
-      _transferredPlayerRefToPip = true;
+    if (PipOverlayService.isCurrentOwner(videoDetailController)) {
+      // 小窗已接管画面，立即隐藏即将退场/退后的页内播放器，避免转场期间同屏双视频重影
+      _setPipShrinkPlayerHidden(true);
+      if (fromPop) {
+        _transferredPlayerRefToPip = true;
+      }
     }
 
     // 不需要重新初始化 SponsorBlock，因为 positionSubscription 已经存在并在工作

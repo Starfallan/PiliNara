@@ -21,36 +21,6 @@ import 'package:flutter/gestures.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 
-/// 应用内小窗点击展开推入详情页专用路由：
-/// 继承 [GetPageRoute] 保持 `routeObserver` / `Get.routing` / `routeName` 完全一致，
-/// 同时以与小窗归位同频的纯淡入替代全局横滑/缩放转场，消除与小窗斜向放大轨迹的割裂感。
-class PipRestorePageRoute<T> extends GetPageRoute<T> {
-  PipRestorePageRoute({
-    required super.page,
-    required String routeName,
-    Object? arguments,
-  }) : super(
-         routeName: routeName,
-         settings: RouteSettings(name: routeName, arguments: arguments),
-       );
-
-  @override
-  Duration get transitionDuration => PipTransitionCoordinator.animDuration;
-
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    return FadeTransition(
-      opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
-      child: child,
-    );
-  }
-}
-
 class VideoStackManager {
   static int _videoPageCount = 0;
 
