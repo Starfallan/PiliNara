@@ -33,6 +33,7 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
     required this.isVertical,
     required this.horizontalScreen,
     required this.padding,
+    this.revision = 0,
     required this.builder,
   });
 
@@ -40,6 +41,7 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
   final bool isVertical;
   final bool horizontalScreen;
   final EdgeInsets padding;
+  final int revision;
 
   @override
   final Widget Function(BuildContext context, VideoLayoutConstraints layoutInfo)
@@ -55,6 +57,7 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
         padding: padding,
         isVertical: isVertical,
         horizontalScreen: horizontalScreen,
+        revision: revision,
       );
 
   @override
@@ -65,7 +68,8 @@ class VideoLayoutBuilder extends AbstractLayoutBuilder<VideoLayoutConstraints> {
     renderObject
       ..theme = theme
       ..padding = padding
-      ..isVertical = isVertical;
+      ..isVertical = isVertical
+      ..revision = revision;
   }
 }
 
@@ -78,6 +82,7 @@ class _LayoutBuilderElement
     VideoLayoutConstraints layoutInfo,
   ) {
     return lastLayoutInfo != null &&
+        lastLayoutInfo.revision == layoutInfo.revision &&
         lastLayoutInfo.theme == layoutInfo.theme &&
         lastLayoutInfo.padding == layoutInfo.padding &&
         lastLayoutInfo.layoutType == layoutInfo.layoutType &&
@@ -107,7 +112,15 @@ class _RenderVideoLayoutBuilder extends RenderBox
     required this._isVertical,
     required this._horizontalScreen,
     required this._padding,
+    required this._revision,
   });
+
+  int _revision;
+  set revision(int value) {
+    if (_revision == value) return;
+    _revision = value;
+    markNeedsLayout();
+  }
 
   int _theme;
   set theme(int value) {
@@ -139,6 +152,7 @@ class _RenderVideoLayoutBuilder extends RenderBox
       theme: _theme,
       padding: _padding,
       isVertical: _isVertical,
+      revision: _revision,
       layoutType: defineVideoLayoutType(
         constraints,
         horizontalScreen: _horizontalScreen,

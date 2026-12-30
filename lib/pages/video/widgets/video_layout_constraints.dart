@@ -59,6 +59,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   });
 
   VideoLayoutConstraints.tight(
@@ -67,6 +68,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.tight();
 
   const VideoLayoutConstraints.tightFor({
@@ -76,6 +78,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.tightFor();
 
   const VideoLayoutConstraints.tightForFinite({
@@ -85,6 +88,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.tightForFinite();
 
   VideoLayoutConstraints.loose(
@@ -93,6 +97,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.loose();
 
   const VideoLayoutConstraints.expand({
@@ -102,6 +107,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.expand();
 
   VideoLayoutConstraints.fromViewConstraints(
@@ -110,12 +116,14 @@ class VideoLayoutConstraints extends BoxConstraints {
     required this.isVertical,
     required this.padding,
     required this.layoutType,
+    this.revision = 0,
   }) : super.fromViewConstraints();
 
   final int theme;
   final bool isVertical;
   final EdgeInsets padding;
   final VideoLayoutType layoutType;
+  final int revision;
 
   @override
   bool operator ==(Object other) {
@@ -130,6 +138,7 @@ class VideoLayoutConstraints extends BoxConstraints {
         other.layoutType == layoutType &&
         other.isVertical == isVertical &&
         other.padding == padding &&
+        other.revision == revision &&
         other.minWidth == minWidth &&
         other.maxWidth == maxWidth &&
         other.minHeight == minHeight &&
@@ -142,6 +151,7 @@ class VideoLayoutConstraints extends BoxConstraints {
     layoutType,
     isVertical,
     padding,
+    revision,
     minWidth,
     maxWidth,
     minHeight,
@@ -150,6 +160,6 @@ class VideoLayoutConstraints extends BoxConstraints {
 
   @override
   String toString() {
-    return 'VideoLayoutConstraints(theme=$theme, layoutType=$layoutType, isVertical=$isVertical, padding=$padding), ${super.toString()}';
+    return 'VideoLayoutConstraints(theme=$theme, layoutType=$layoutType, isVertical=$isVertical, padding=$padding, revision=$revision), ${super.toString()}';
   }
 }
