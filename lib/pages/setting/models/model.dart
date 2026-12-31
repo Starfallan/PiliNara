@@ -265,17 +265,16 @@ SettingsModel getListBanWordModel({
             initialItems: Pref.parseBanWordItems(banWord),
             hintText: '输入关键词或正则表达式',
             itemLabel: '关键词',
-            // 每项都是独立正则，非法项在编译时会被跳过，在源头拦下
-            validator: (value) =>
-                Pref.isBanWordPatternValid(value) ? null : '无效的正则表达式',
-            // 已存的历史项不经过 validator，打开时逐项标记
-            patternValidator: Pref.isBanWordPatternValid,
+            // 每项都是独立正则，拦截语法错误或能匹配空字符串的规则
+            validator: Pref.validateBanWordPattern,
+            // 已存的历史项不经过 validator，打开时逐项标记具体原因
+            patternValidator: Pref.validateBanWordPattern,
           );
         },
       );
 
       if (result != null) {
-        banWord = result.join('\n');
+        banWord = Pref.encodeBanWordItems(result);
         setState();
         onChanged(Pref.compileBanWord(banWord));
         SmartDialog.showToast('已保存');

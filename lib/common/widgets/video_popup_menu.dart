@@ -98,7 +98,7 @@ class VideoPopupMenu extends StatelessWidget {
     final items = Pref.parseBanWordItems(stored);
     if (!items.contains(escapedKeyword)) {
       items.add(escapedKeyword);
-      final joined = items.join('\n');
+      final joined = Pref.encodeBanWordItems(items);
       GStorage.setting.put(key, joined);
       applyRegex(Pref.compileBanWord(joined));
       SmartDialog.showToast(successMsg);
