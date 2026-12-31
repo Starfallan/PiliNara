@@ -54,16 +54,17 @@ void showReplyCopyDialog(
                           SmartDialog.showToast('该关键词已在过滤列表中');
                           return;
                         }
-                        final newStored = [
+                        final newStored = Pref.encodeBanWordItems([
                           ...existingKeywords,
                           escapedText,
-                        ].join('\n');
+                        ]);
                         GStorage.setting.put(
                           SettingBoxKey.banWordForReply,
                           newStored,
                         );
                         ReplyGrpc.replyRegExp = Pref.compileBanWord(newStored);
-                        ReplyGrpc.enableFilter = true;
+                        ReplyGrpc.enableFilter =
+                            ReplyGrpc.replyRegExp.isNotEmpty;
                         SmartDialog.showToast('已保存');
                       },
                     );

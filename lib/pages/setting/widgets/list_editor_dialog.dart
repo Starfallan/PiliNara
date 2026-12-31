@@ -15,8 +15,8 @@ class ListEditorDialog extends StatefulWidget {
   final List<TextInputFormatter>? inputFormatters;
   final String? Function(String)? validator;
 
-  /// 判断单项是否能编译为正则，返回 false 的项会在行下方标注错误。
-  final bool Function(String)? patternValidator;
+  /// 校验已有条目是否有效，返回非空错误文案时会在行下方标注。
+  final String? Function(String)? patternValidator;
   // When false, existing items use SelectableText instead of editable TextField
   final bool allowEdit;
 
@@ -46,8 +46,8 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
   final ScrollController _scrollController = ScrollController();
   bool _searching = false;
   final FocusNode _addFocusNode = FocusNode();
-  final Set<int> _invalidEditIndexes = {};
-  final Set<int> _invalidPatternIndexes = {};
+  final Map<int, String> _invalidEditErrors = {};
+  final Map<int, String> _invalidPatternErrors = {};
   String? _addError;
 
   @override
@@ -61,10 +61,12 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
   /// 整表重算，仅在增删项时调用：下标会移位，无法逐项维护。
   void _revalidatePatterns() {
     final check = widget.patternValidator;
-    _invalidPatternIndexes.clear();
+    _invalidPatternErrors.clear();
     if (check == null) return;
     for (int i = 0; i < _items.length; i++) {
-      if (!check(_items[i])) _invalidPatternIndexes.add(i);
+      if (check(_items[i]) case final error?) {
+        _invalidPatternErrors[i] = error;
+      }
     }
   }
 
@@ -123,7 +125,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
       final error = widget.validator!(value);
       if (error != null) {
         SmartDialog.showToast(error);
-        setState(() => _invalidEditIndexes.add(index));
+        setState(() => _invalidEditErrors[index] = error);
         return false;
       }
     }
@@ -131,17 +133,19 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
     if (_items.indexOf(value) case final duplicateIndex
         when duplicateIndex != -1 && duplicateIndex != index) {
       _showDuplicateToast();
-      _invalidEditIndexes.add(index);
+      setState(() => _invalidEditErrors[index] = '该${widget.itemLabel}已存在');
       return false;
     }
 
     setState(() {
       _items[index] = value;
-      _invalidEditIndexes.remove(index);
-      if (widget.patternValidator?.call(value) case final valid?) {
-        valid
-            ? _invalidPatternIndexes.remove(index)
-            : _invalidPatternIndexes.add(index);
+      _invalidEditErrors.remove(index);
+      if (widget.patternValidator case final check?) {
+        if (check(value) case final error?) {
+          _invalidPatternErrors[index] = error;
+        } else {
+          _invalidPatternErrors.remove(index);
+        }
       }
     });
     return true;
@@ -151,21 +155,16 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
     SmartDialog.showToast('该${widget.itemLabel}已存在');
   }
 
-  /// 两个错误集合按槽位独立清理：
-  /// 值回退或恢复为原值时，校验错误没被捕捉，但残留的模式错误仍应显示。
+  /// 放弃编辑时只清除本次编辑错误，保留已存条目的模式错误。
   void _clearSlot(int index) {
-    _invalidEditIndexes.remove(index);
-    final original = _items[index];
-    if (widget.patternValidator?.call(original) case final valid?) {
-      valid
-          ? _invalidPatternIndexes.remove(index)
-          : _invalidPatternIndexes.add(index);
+    if (_invalidEditErrors.containsKey(index)) {
+      setState(() => _invalidEditErrors.remove(index));
     }
   }
 
   void _removeItem(int index) {
     _controllers[index].dispose();
-    _invalidEditIndexes.clear();
+    _invalidEditErrors.clear();
     setState(() {
       _items.removeAt(index);
       _controllers.removeAt(index);
@@ -173,11 +172,8 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
     });
   }
 
-  String? _errorTextOf(int index) {
-    if (_invalidPatternIndexes.contains(index)) return '无效的正则表达式';
-    if (_invalidEditIndexes.contains(index)) return '该项未通过校验';
-    return null;
-  }
+  String? _errorTextOf(int index) =>
+      _invalidEditErrors[index] ?? _invalidPatternErrors[index];
 
   void _resetScroll() {
     if (_scrollController.hasClients) {
@@ -329,9 +325,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
                                     contentPadding: EdgeInsets.zero,
                                     errorText: _errorTextOf(index),
                                   ),
-                                  onChanged: (_) {
-                                    _invalidEditIndexes.remove(index);
-                                  },
+                                  onChanged: (_) => _clearSlot(index),
                                   onSubmitted: (_) => _commitEdit(index),
                                   onTapOutside: (_) => _commitEdit(index),
                                 )
@@ -370,7 +364,7 @@ class _ListEditorDialogState extends State<ListEditorDialog> {
         FilledButton(
           onPressed: () {
             // A focus-loss validation may run before this button callback.
-            if (_invalidEditIndexes.isNotEmpty) {
+            if (_invalidEditErrors.isNotEmpty) {
               _exitSearch();
               SmartDialog.showToast('存在未修正的编辑项');
               return;

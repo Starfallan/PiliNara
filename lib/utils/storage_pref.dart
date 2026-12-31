@@ -1159,17 +1159,39 @@ abstract final class Pref {
   static String get banWordForDyn =>
       _setting.get(SettingBoxKey.banWordForDyn, defaultValue: '');
 
+  static const String invalidBanWordRegexMsg = '无效的正则表达式';
+  static const String matchAllBanWordRegexMsg = '规则可匹配空字符串，请修改';
+
+  /// 按未转义的 `|` 切分，跳过如 `\|` 的转义竖线，避免截断合法正则。
+  static List<String> _splitUnescapedPipe(String input) {
+    final parts = <String>[];
+    var start = 0;
+    var backslashes = 0;
+    for (var i = 0; i < input.length; i++) {
+      final code = input.codeUnitAt(i);
+      if (code == 0x5C /* \ */) {
+        backslashes++;
+        continue;
+      }
+      if (code == 0x7C /* | */ && backslashes.isEven) {
+        final part = input.substring(start, i).trim();
+        if (part.isNotEmpty) parts.add(part);
+        start = i + 1;
+      }
+      backslashes = 0;
+    }
+    final tail = input.substring(start).trim();
+    if (tail.isNotEmpty) parts.add(tail);
+    return parts;
+  }
+
   /// 解析关键词存储串，返回可追加的独立列表。
   /// 支持旧格式（`|` 分隔）与新格式（`\n` 分隔）。
   static List<String> parseBanWordItems(String stored) {
     if (stored.isEmpty) return [];
     // 不含换行但含 `|`：可能是旧格式的多关键词，也可能是用户手写的一条正则
     if (!stored.contains('\n') && stored.contains('|')) {
-      final parts = stored
-          .split('|')
-          .map((e) => e.trim())
-          .where((e) => e.isNotEmpty)
-          .toList();
+      final parts = _splitUnescapedPipe(stored);
       if (parts.length > 1) {
         final hasComplexRegex = parts.any(
           (p) =>
@@ -1181,9 +1203,7 @@ abstract final class Pref {
               p.contains('\$'),
         );
         // 含正则语法时整串视作一条正则，不拆
-        if (hasComplexRegex) return [stored];
-      } else {
-        return [stored];
+        if (hasComplexRegex) return [stored.trim()];
       }
       return parts;
     }
@@ -1194,29 +1214,48 @@ abstract final class Pref {
         .toList();
   }
 
-  /// 逐项编译关键词为独立正则，命中任一即过滤。
-  /// 单项非法时只跳过该项，不影响同列表其他项。
+  /// 单条规则可能被误读为旧版竖线分隔的关键词，此时用行尾换行标记新格式。
+  /// 否则删除其他行后，未修正的历史项（如 `广告|`）会被重新解释并启用。
+  static String encodeBanWordItems(List<String> items) {
+    if (items.length == 1 && items.single.contains('|')) {
+      final item = items.single;
+      final parsed = parseBanWordItems(item);
+      if (parsed.length != 1 || parsed.single != item) return '$item\n';
+    }
+    return items.join('\n');
+  }
+
+  static (RegExp?, String?) _compileBanWordPattern(String pattern) {
+    try {
+      final rule = RegExp(pattern, caseSensitive: false);
+      if (rule.hasMatch('')) return (null, matchAllBanWordRegexMsg);
+      return (rule, null);
+    } on FormatException {
+      return (null, invalidBanWordRegexMsg);
+    }
+  }
+
+  /// 每项独立编译，跳过语法错误或能匹配空字符串的规则。
   static List<RegExp> compileBanWord(String stored) {
     final rules = <RegExp>[];
     for (final item in parseBanWordItems(stored)) {
-      try {
-        rules.add(RegExp(item, caseSensitive: false));
-      } on FormatException catch (e) {
-        debugPrint('Invalid ban word pattern ignored: $item ($e)');
+      final (rule, error) = _compileBanWordPattern(item);
+      if (rule != null) {
+        rules.add(rule);
+      } else {
+        debugPrint('Ban word pattern ignored: $item ($error)');
       }
     }
     return rules;
   }
 
-  /// 单项是否可以编译为正则，与 [compileBanWord] 使用同一套选项。
-  static bool isBanWordPatternValid(String pattern) {
-    try {
-      RegExp(pattern, caseSensitive: false);
-      return true;
-    } on FormatException {
-      return false;
-    }
-  }
+  /// 校验单项关键词正则，合法返回 null，否则返回错误提示。
+  static String? validateBanWordPattern(String pattern) =>
+      _compileBanWordPattern(pattern).$2;
+
+  /// 单项是否能通过 [compileBanWord] 的校验。
+  static bool isBanWordPatternValid(String pattern) =>
+      validateBanWordPattern(pattern) == null;
 
   static bool get enableLog =>
       _setting.get(SettingBoxKey.enableLog, defaultValue: true);

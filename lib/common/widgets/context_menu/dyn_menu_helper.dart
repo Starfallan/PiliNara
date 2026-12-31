@@ -61,10 +61,14 @@ void _addDynFilterItem(
                 SmartDialog.showToast('该关键词已在过滤列表中');
                 return;
               }
-              final newStored = [...existingKeywords, escapedText].join('\n');
+              final newStored = Pref.encodeBanWordItems([
+                ...existingKeywords,
+                escapedText,
+              ]);
               GStorage.setting.put(SettingBoxKey.banWordForDyn, newStored);
               DynamicsDataModel.banWordForDyn = Pref.compileBanWord(newStored);
-              DynamicsDataModel.enableFilter = true;
+              DynamicsDataModel.enableFilter =
+                  DynamicsDataModel.banWordForDyn.isNotEmpty;
               SmartDialog.showToast('已保存');
             },
           );
