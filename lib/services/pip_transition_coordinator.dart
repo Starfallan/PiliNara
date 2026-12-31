@@ -99,8 +99,9 @@ class PipTransitionCoordinator extends ChangeNotifier {
   /// X 关闭的缩小淡出时长
   static const Duration closeFadeDuration = Duration(milliseconds: 180);
 
-  /// 收起曲线（MD3 Emphasized）：极短柔和起步 + 舒展落位，比 easeOutCubic 更有停稳感
-  static const Curve enterCurve = Curves.easeInOutCubicEmphasized;
+  /// 收起曲线（MD3 Emphasized Decelerate）：松手/返回瞬间零迟滞起步、顺势减速落位，
+  /// 避免在预测性返回提交后出现“背景先动、小窗慢半拍”的拖滞感
+  static const Curve enterCurve = Cubic(0.05, 0.7, 0.1, 1.0);
 
   /// 展开曲线（MD3 Emphasized Decelerate）：点击瞬间零迟滞启动，收尾比 easeOutCubic 更柔和
   static const Curve restoreCurve = Cubic(0.05, 0.7, 0.1, 1.0);
@@ -114,9 +115,12 @@ class PipTransitionCoordinator extends ChangeNotifier {
   PipPhase _phase = PipPhase.hidden;
   PipPhase get phase => _phase;
 
-  /// 收起时页面播放器的屏幕矩形;也是点击展开时目标矩形的预估值
+  /// 收起时页面播放器的屏幕矩形（含预测性返回等路由变换，用于收起动画起点）
   Rect? _sourceRect;
   Rect? get sourceRect => _sourceRect;
+
+  /// 后续点击展开时的预估目标矩形（未受路由变换缩放的页内矩形；缺省回退 _sourceRect）
+  Rect? _restoreHintRect;
 
   /// 恢复页面上报的真实目标矩形(相对页面根 ≈ 页面落定后的全局坐标)
   Rect? _restoreTargetRect;
@@ -151,9 +155,11 @@ class PipTransitionCoordinator extends ChangeNotifier {
   }
 
   /// 小窗出现(收起开始)。sourceRect 为空时无动画,直接以活跃态出现。
-  void beginEnter({Rect? sourceRect}) {
+  /// [restoreTargetHint] 为未受路由缩放/平移影响的页内矩形，供后续点击展开作初始预估。
+  void beginEnter({Rect? sourceRect, Rect? restoreTargetHint}) {
     _cancelRestoreHandshake();
     _sourceRect = sourceRect;
+    _restoreHintRect = restoreTargetHint ?? sourceRect;
     _phase = sourceRect == null ? PipPhase.active : PipPhase.entering;
     _notify();
   }
@@ -182,9 +188,9 @@ class PipTransitionCoordinator extends ChangeNotifier {
     }
     _restoreAnimationDone = false;
     _onRestorePageReady = null;
-    // 点击展开并行原则:动画立即以收起时的源矩形为预估目标起飞,
+    // 点击展开并行原则:动画立即以未受路由变换的页内矩形(或源矩形)为预估目标起飞,
     // 页面就绪后经 attachRestorePage 校正
-    _restoreTargetRect = _sourceRect;
+    _restoreTargetRect = _restoreHintRect ?? _sourceRect;
     _phase = PipPhase.restoring;
     _restoreTimer?.cancel();
     _restoreTimer = Timer(_restoreAttachTimeout, _onRestoreTimeout);
@@ -255,6 +261,7 @@ class PipTransitionCoordinator extends ChangeNotifier {
     final pendingPageReady = _onRestorePageReady;
     _cancelRestoreHandshake();
     _sourceRect = null;
+    _restoreHintRect = null;
     _phase = PipPhase.hidden;
     if (pendingPageReady != null) {
       // 恢复页已上报 attach 但动画未播完就被外部抢占/关闭：仍需唤醒其 onCompleted，

@@ -133,6 +133,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   bool _pipRestoreInFlight = false;
   bool _pipShrinkPlayerHidden = false;
   final _pagePlayerHidden = ValueNotifier<bool>(false);
+  // Pop 收起已接管小窗：整页立即透明退场，避免预测性返回等路由退场动画与小窗缩放割裂
+  final _pipPopShrinkPageHidden = ValueNotifier<bool>(false);
   int _pipRestoreRectAttempts = 0;
 
   bool _liveRoomUpdateScheduled = false;
@@ -180,7 +182,8 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   // 页面根参照系：归位目标矩形以此量取，规避路由转场期间的整页偏移
   final _pageRootKey = GlobalKey();
 
-  /// 量取页面播放器矩形（收起源矩形用全局坐标；归位目标以页面根为参照系）
+  /// 量取页面播放器矩形（收起源矩形取全局变换后的真实视觉矩形，完整计入
+  /// 预测性返回释放时的缩放与平移；归位目标与展开预估以页面根为参照系）
   Rect? _livePlayerRect({bool relativeToPage = false}) {
     final renderObject = playerKey.currentContext?.findRenderObject();
     if (renderObject is! RenderBox ||
@@ -193,15 +196,17 @@ class _LiveRoomPageState extends State<LiveRoomPage>
     if (relativeToPage) {
       final pageRenderObject = _pageRootKey.currentContext?.findRenderObject();
       if (pageRenderObject is RenderBox && pageRenderObject.attached) {
-        return renderObject.localToGlobal(
-              Offset.zero,
-              ancestor: pageRenderObject,
-            ) &
-            renderObject.size;
+        return MatrixUtils.transformRect(
+          renderObject.getTransformTo(pageRenderObject),
+          Offset.zero & renderObject.size,
+        );
       }
       return null;
     }
-    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    return MatrixUtils.transformRect(
+      renderObject.getTransformTo(null),
+      Offset.zero & renderObject.size,
+    );
   }
 
   /// C1/C2 共用：页面就绪后量取归位目标矩形并上报协调器（最多重试 10 帧）
@@ -486,6 +491,7 @@ class _LiveRoomPageState extends State<LiveRoomPage>
       Get.delete<LiveRoomController>(tag: heroTag, force: true);
     }
     _pagePlayerHidden.dispose();
+    _pipPopShrinkPageHidden.dispose();
     _toolbarAnimCtr?.dispose();
     _toolbarAnimCtr = null;
     super.dispose();
@@ -519,12 +525,24 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         child: child,
       );
     }
-    // 页面根参照系：归位目标矩形以此量取
+    // 页面根参照系：归位目标矩形以此量取；Pop 收起触发小窗时同步隐藏整页，
+    // 让底层页面干脆露出、仅由小窗主导缩放动画
+    final page = Theme(
+      data: pageTheme,
+      child: child,
+    );
     return KeyedSubtree(
       key: _pageRootKey,
-      child: Theme(
-        data: pageTheme,
-        child: child,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _pipPopShrinkPageHidden,
+        child: page,
+        builder: (_, hidden, child) => IgnorePointer(
+          ignoring: hidden,
+          child: Opacity(
+            opacity: hidden ? 0 : 1,
+            child: child,
+          ),
+        ),
       ),
     );
   }
@@ -831,8 +849,10 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         roomId: liveController.roomId,
         plPlayerController: plPlayerController,
         controller: liveController,
-        // 收起动画源矩形：页面播放器当前屏幕位置；量取失败则无动画直接出现
+        // 收起动画源矩形：页面播放器当前真实屏幕矩形（计入预测性返回缩放/平移）；
+        // 同步留存未受路由变换的页内矩形供后续点击展开作预估终点
         sourceRect: _livePlayerRect(),
+        restoreTargetHint: _livePlayerRect(relativeToPage: true),
         fromPop: fromPop,
         onClose: () {
           _isEnteringPipMode = false;
@@ -851,9 +871,11 @@ class _LiveRoomPageState extends State<LiveRoomPage>
         },
       );
       if (LivePipOverlayService.isCurrentOwner(liveController)) {
-        // 小窗已接管画面，立即隐藏即将退场/退后的页内播放器，避免转场期间同屏双视频重影
+        // 小窗已接管画面：Push 收起隐藏页内播放器防双影；Pop 收起直接隐去整页
+        // 避免预测性返回等路由退场动画与小窗缩放双轨割裂
         _setPipShrinkPlayerHidden(true);
         if (fromPop) {
+          _pipPopShrinkPageHidden.value = true;
           _transferredPlayerRefToPip = true;
         }
       }

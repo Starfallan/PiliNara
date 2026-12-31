@@ -375,6 +375,7 @@ class PipOverlayService {
     dynamic controller,
     Map<String, dynamic>? additionalControllers,
     Rect? sourceRect,
+    Rect? restoreTargetHint,
     bool fromPop = false,
   }) {
     if (isInPipMode) {
@@ -385,7 +386,10 @@ class PipOverlayService {
     _isFromPop = fromPop;
     // 收起动画:从页面播放器矩形缩至小窗;sourceRect 为空(量取失败的
     // 兜底路径)时直接以活跃态出现
-    transition.beginEnter(sourceRect: sourceRect);
+    transition.beginEnter(
+      sourceRect: sourceRect,
+      restoreTargetHint: restoreTargetHint,
+    );
     isVertical = false;
     if (controller is VideoDetailController) {
       isVertical = controller.isVertical.value;

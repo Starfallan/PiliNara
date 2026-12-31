@@ -130,6 +130,7 @@ class LivePipOverlayService {
     VoidCallback? onReturn,
     dynamic controller,
     Rect? sourceRect,
+    Rect? restoreTargetHint,
     bool fromPop = false,
   }) {
     if (_isInPipMode) {
@@ -139,7 +140,10 @@ class LivePipOverlayService {
     _isInPipMode = true;
     _isFromPop = fromPop;
     // 收起动画:从页面播放器矩形缩至小窗;sourceRect 为空时直接以活跃态出现
-    transition.beginEnter(sourceRect: sourceRect);
+    transition.beginEnter(
+      sourceRect: sourceRect,
+      restoreTargetHint: restoreTargetHint,
+    );
     isVertical = plPlayerController.isVertical;
     _currentLiveHeroTag = heroTag;
     _currentRoomId = roomId;

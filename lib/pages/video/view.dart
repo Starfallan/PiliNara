@@ -144,6 +144,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   bool _pipRestoreInFlight = false;
   bool _pipShrinkPlayerHidden = false;
   final _pagePlayerHidden = ValueNotifier<bool>(false);
+  // Pop 收起已接管小窗：整页立即透明退场，避免预测性返回等路由退场动画
+  // （向右滑出/淡出）与小窗斜向缩放形成双轨割裂；仅限 fromPop 触发，
+  // 普通返回、拖拽预览及 Push 收起均不置位
+  final _pipPopShrinkPageHidden = ValueNotifier<bool>(false);
   int _pipRestoreRectAttempts = 0;
 
   void _syncPagePlayerHidden() {
@@ -288,9 +292,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   /// 播放列表 tab 的 EpisodePanel，方向键滚动其当前列表
   final seasonEpisodeKey = GlobalKey<EpisodePanelState>();
 
-  /// 量取页面播放器矩形。relativeToPage 时以页面根为参照系(用于归位目标,
-  /// 规避路由转场偏移),否则为全局坐标(用于收起源矩形,pop/push 甫一触发
-  /// 页面尚未移动,全局坐标即所见位置)
+  /// 量取页面播放器矩形。relativeToPage 时以页面根为参照系（用于归位目标与
+  /// 展开预估，规避路由转场缩放/偏移），否则取全局变换后的真实视觉矩形（用于
+  /// 收起动画起点，完整计入预测性返回手势释放瞬间的缩放与平移）
   Rect? _playerRect({bool relativeToPage = false}) {
     final renderObject = videoDetailController
         .videoPlayerKey
@@ -306,15 +310,17 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (relativeToPage) {
       final pageRenderObject = _pageRootKey.currentContext?.findRenderObject();
       if (pageRenderObject is RenderBox && pageRenderObject.attached) {
-        return renderObject.localToGlobal(
-              Offset.zero,
-              ancestor: pageRenderObject,
-            ) &
-            renderObject.size;
+        return MatrixUtils.transformRect(
+          renderObject.getTransformTo(pageRenderObject),
+          Offset.zero & renderObject.size,
+        );
       }
       return null;
     }
-    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    return MatrixUtils.transformRect(
+      renderObject.getTransformTo(null),
+      Offset.zero & renderObject.size,
+    );
   }
 
   /// C1/C2 共用:页面就绪后量取归位目标矩形并上报协调器。
@@ -1027,6 +1033,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     removeObserverMobile(this);
 
     _pagePlayerHidden.dispose();
+    _pipPopShrinkPageHidden.dispose();
     playerFocusNode.dispose();
     tabContentFocusNode.dispose();
     super.dispose();
@@ -1964,8 +1971,22 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     final page = videoDetailController.plPlayerController.darkVideoPage
         ? Theme(data: theme, child: child)
         : child;
-    // 页面根参照系：归位目标矩形以此量取（规避路由转场期间的整页偏移）
-    return KeyedSubtree(key: _pageRootKey, child: page);
+    // 页面根参照系：归位目标矩形以此量取（规避路由转场期间的整页偏移）；
+    // Pop 收起触发小窗时同步隐藏整页，让底层页面干脆露出、仅由小窗主导缩放动画
+    return KeyedSubtree(
+      key: _pageRootKey,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: _pipPopShrinkPageHidden,
+        child: page,
+        builder: (_, hidden, child) => IgnorePointer(
+          ignoring: hidden,
+          child: Opacity(
+            opacity: hidden ? 0 : 1,
+            child: child,
+          ),
+        ),
+      ),
+    );
   }
 
   /// 包住 tab 内容区：方向键滚动当前激活 tab 的内容。
@@ -3038,9 +3059,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       'Saved ${additionalControllers.length} additional controllers',
     );
 
-    // 收起动画源矩形：页面播放器当前屏幕位置（pop/push 甫一触发，页面尚未
-    // 移动，全局坐标即所见位置）；量取失败则无动画直接以活跃态出现
+    // 收起动画源矩形：页面播放器当前真实屏幕矩形（计入预测性返回释放时的缩放/平移）；
+    // 同步留存未受路由变换的页内矩形供后续点击展开作预估终点
     final sourceRect = _playerRect();
+    final restoreTargetHint = _playerRect(relativeToPage: true);
 
     PipOverlayService.startPip(
       plPlayerController: plPlayerController!,
@@ -3048,6 +3070,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       additionalControllers: additionalControllers,
       context: context,
       sourceRect: sourceRect,
+      restoreTargetHint: restoreTargetHint,
       fromPop: fromPop,
       // 轻量小窗内容：纹理+弹幕+缓冲指示，不再复用完整 PLVideoPlayer，
       // 小窗副本与页面副本彻底解耦（字幕随之不在小窗显示）
@@ -3102,9 +3125,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
 
     if (PipOverlayService.isCurrentOwner(videoDetailController)) {
-      // 小窗已接管画面，立即隐藏即将退场/退后的页内播放器，避免转场期间同屏双视频重影
+      // 小窗已接管画面：Push 收起隐藏页内播放器防双影；Pop 收起直接隐去整页
+      // 避免预测性返回等路由退场动画与小窗缩放双轨割裂
       _setPipShrinkPlayerHidden(true);
       if (fromPop) {
+        _pipPopShrinkPageHidden.value = true;
         _transferredPlayerRefToPip = true;
       }
     }

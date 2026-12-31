@@ -109,4 +109,36 @@ void main() {
       expect(coordinator.phase, PipPhase.hidden);
     },
   );
+
+  test(
+    'beginEnter uses transformed sourceRect for shrink and restoreTargetHint for expand estimate',
+    () {
+      final coordinator = PipTransitionCoordinator();
+      // Predictive back shrinks & shifts the outgoing page before release.
+      const shiftedSource = Rect.fromLTWH(28, 36, 360, 202.5);
+      const unscaledPageRect = Rect.fromLTWH(0, 24, 400, 225);
+      const mini = Rect.fromLTWH(184, 588, 200, 112);
+
+      coordinator.beginEnter(
+        sourceRect: shiftedSource,
+        restoreTargetHint: unscaledPageRect,
+      );
+      expect(
+        coordinator.resolveRect(miniRect: mini, progress: 0.0),
+        shiftedSource,
+      );
+      expect(
+        coordinator.resolveRect(miniRect: mini, progress: 1.0),
+        mini,
+      );
+
+      coordinator.markEnterDone();
+      expect(coordinator.beginRestore(), isTrue);
+      // Restore targets the unscaled page rect rather than the shifted back-gesture rect.
+      expect(
+        coordinator.resolveRect(miniRect: mini, progress: 1.0),
+        unscaledPageRect,
+      );
+    },
+  );
 }
